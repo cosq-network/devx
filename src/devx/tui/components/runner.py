@@ -194,6 +194,7 @@ class AgentRunner:
                         result = {**plan_result, "status": "plan_rejected", "result": "Plan rejected by user."}
                     else:
                         # Run full execution with the generated plan
+                        initial["plan"] = plan
                         initial["messages"] = plan_result.get("messages", [])
                         initial["iteration"] = plan_result.get("iteration", 0)
                         result = await build_supervisor_graph(

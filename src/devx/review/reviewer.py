@@ -148,10 +148,10 @@ class CodeReviewer:
 
         # Chunk diff if necessary
         chunks = self.diff_analyzer.chunk_diff(diff_text, max_chunk_chars=12_000)
-        review_diff_snippet = chunks[0] if chunks else diff_text[:12_000]
+        review_chunks = chunks if chunks else [diff_text[:12_000]]
 
-        prompt += (
-            f"Git Diff:\n```diff\n{review_diff_snippet}\n```\n\n"
+        prompt_base = prompt
+        format_spec = (
             "Respond in JSON format with this structure:\n"
             "{\n"
             '  "verdict": "APPROVED" | "CHANGES_REQUESTED" | "COMMENTED",\n'
@@ -173,15 +173,41 @@ class CodeReviewer:
         try:
             llm = create_llm(self.settings)
             fb_llm = create_fallback_llm(self.settings)
-            response = invoke_with_retry(
-                llm,
-                prompt,
-                provider=self.settings.provider,
-                fallback_model=fb_llm,
-                fallback_provider=getattr(self.settings, "fallback_provider", ""),
+            all_comments: list[ReviewComment] = []
+            summaries: list[str] = []
+            worst_verdict = "APPROVED"
+            verdict_weight = {"CHANGES_REQUESTED": 3, "COMMENTED": 2, "APPROVED": 1}
+
+            for idx, chunk in enumerate(review_chunks[:5]):
+                suffix = f" (Part {idx + 1}/{len(review_chunks)})" if len(review_chunks) > 1 else ""
+                chunk_prompt = (
+                    prompt_base
+                    + f"Git Diff{suffix}:\n```diff\n{chunk}\n```\n\n"
+                    + format_spec
+                )
+                response = invoke_with_retry(
+                    llm,
+                    chunk_prompt,
+                    provider=self.settings.provider,
+                    fallback_model=fb_llm,
+                    fallback_provider=getattr(self.settings, "fallback_provider", ""),
+                )
+                raw_text = str(getattr(response, "content", response))
+                report = self._parse_review_response(raw_text, analysis.risk_factors, linter_findings)
+                all_comments.extend(report.comments)
+                if report.summary:
+                    summaries.append(report.summary)
+                if verdict_weight.get(report.verdict, 1) > verdict_weight.get(worst_verdict, 1):
+                    worst_verdict = report.verdict
+
+            combined_summary = " ".join(summaries) or "Diff review completed."
+            return ReviewReport(
+                verdict=worst_verdict,
+                summary=combined_summary,
+                comments=all_comments,
+                risk_factors=analysis.risk_factors,
+                linter_findings=linter_findings,
             )
-            raw_text = str(getattr(response, "content", response))
-            return self._parse_review_response(raw_text, analysis.risk_factors, linter_findings)
         except Exception as exc:
             # Fallback deterministic report if model call fails
             return ReviewReport(

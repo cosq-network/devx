@@ -18,7 +18,7 @@ CASES_PATH = ROOT / "benchmarks" / "cases.json"
 
 def _run_case(case: dict[str, Any]) -> dict[str, Any]:
     from devx.harness.changes import ChangeJournal
-    from devx.harness.permissions import PermissionError, PermissionPolicy
+    from devx.harness.permissions import PermissionPolicy
     from devx.harness.tools import WorkspaceTools
     from devx.token_optim.context import read_context
 

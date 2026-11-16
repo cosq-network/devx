@@ -59,11 +59,14 @@ def scan_module(path: Path, workspace: Path | None = None) -> ModuleInfo:
                 info.imports.append(alias.name)
                 info.dependencies.add(alias.name.split(".")[0])
         elif isinstance(node, ast.ImportFrom):
-            mod = node.module or ""
+            level_dots = "." * (node.level or 0)
+            mod = f"{level_dots}{node.module}" if node.module else level_dots
             names = [alias.name for alias in node.names]
             info.import_froms[mod] = names
             if mod:
-                info.dependencies.add(mod.split(".")[0])
+                dep_name = mod.lstrip(".").split(".")[0]
+                if dep_name:
+                    info.dependencies.add(dep_name)
         elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             sym = _parse_function_node(node)
             info.symbols.append(sym)
@@ -215,13 +218,16 @@ class CodebaseTopology:
         lookup: dict[str, str] = {}
         for rel_path in self.modules:
             stem = Path(rel_path).stem
-            lookup[stem] = rel_path
+            lookup.setdefault(stem, rel_path)
             # dotted representation for python
             if rel_path.startswith("src/"):
                 dotted = rel_path[4:].replace("/", ".").removesuffix(".py")
                 lookup[dotted] = rel_path
             dotted_full = rel_path.replace("/", ".").removesuffix(".py")
             lookup[dotted_full] = rel_path
+            clean_rel = rel_path.replace("\\", "/").removesuffix(".py")
+            lookup[clean_rel] = rel_path
+            lookup[rel_path.replace("\\", "/")] = rel_path
 
         for rel_path, mod in self.modules.items():
             self._dep_graph.setdefault(rel_path, set())
@@ -233,10 +239,17 @@ class CodebaseTopology:
                 target_rel = lookup.get(imp) or lookup.get(imp.split(".")[0])
                 if not target_rel and imp.startswith("."):
                     # Relative import resolution
-                    base_dir = Path(rel_path).parent
-                    candidate = (base_dir / imp).resolve()
-                    cand_rel = str(candidate).replace("\\", "/")
-                    target_rel = lookup.get(cand_rel)
+                    dots_count = len(imp) - len(imp.lstrip("."))
+                    remainder = imp.lstrip(".")
+                    base_parts = list(Path(rel_path).parent.parts)
+                    up = dots_count - 1
+                    if up > 0 and len(base_parts) >= up:
+                        base_parts = base_parts[:-up]
+                    candidate_parts = base_parts + ([remainder] if remainder else [])
+                    rel_candidate = "/".join(candidate_parts).replace("\\", "/")
+                    target_rel = lookup.get(rel_candidate) or lookup.get(rel_candidate + ".py")
+                    if not target_rel and remainder:
+                        target_rel = lookup.get(remainder)
 
                 if target_rel and target_rel != rel_path:
                     self._dep_graph[rel_path].add(target_rel)

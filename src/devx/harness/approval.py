@@ -167,12 +167,14 @@ class ApprovalManager:
         # ── 2. Risk-based filtering ────────────────────────────────
         risk_score = getattr(request, "risk_score", 50)
         action = getattr(request, "action", "")
-        if risk_score > 80 and self.handler is not None:
-            # High-risk: override handler and require explicit user confirmation
+        if risk_score > 80:
             logger.warning(
-                "High-risk action %s (score=%.1f) overriding handler", action, risk_score
+                "High-risk action %s (score=%.1f) forwarded with escalation", action, risk_score
             )
-            return ApprovalDecision.DENY
+            try:
+                object.__setattr__(request, "approval_level", "high")
+            except Exception:
+                pass
 
         # ── 3. Level-based defaults ────────────────────────────────
         level = getattr(request, "approval_level", "moderate")

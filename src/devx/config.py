@@ -45,6 +45,26 @@ def _load_project_config(root: Path) -> dict[str, Any]:
     return value
 
 
+def _load_global_config() -> dict[str, Any]:
+    """Load user global configuration from ``~/.devx/config.json``.
+
+    Returns an empty dict if the file does not exist or is malformed.
+    Expected keys (non-secret): provider, model, embeddings, context_compaction fields,
+    mode, secret_scan_mode. Secret keys (api_key) are stored separately in config.env
+    via UserConfig and have higher precedence than this file.
+    """
+    path = Path.home() / ".devx" / "config.json"
+    if not path.is_file():
+        return {}
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        return {}
+    if not isinstance(value, dict):
+        return {}
+    return value
+
+
 # ── Default configuration values ──────────────────────────────────────
 # Centralized magic numbers for better maintainability
 
@@ -267,6 +287,8 @@ class Settings(BaseModel):
         config_path = Path.home() / ".devx" / "config.env"
         user_values = _load_env_file(legacy_path)
         user_values.update(_load_env_file(config_path))
+        global_config = _load_global_config()
+        merged_config: dict[str, Any] = dict(global_config)
 
         cwd = Path.cwd().resolve()
         workspace_hint = workspace or Path(
@@ -298,6 +320,9 @@ class Settings(BaseModel):
                 return user_values[name]
             if legacy_name and legacy_name in user_values:
                 return user_values[legacy_name]
+            clean_name = name.removeprefix("DEVX_").removeprefix("DEV_").lower()
+            if clean_name in merged_config:
+                return str(merged_config[clean_name])
             return default
 
         def boolean(name: str, default: bool, legacy_name: str | None = None) -> bool:
@@ -319,16 +344,18 @@ class Settings(BaseModel):
 
         # ── 3. Load project config ───────────────────────────────────────
         project = _load_project_config(root)
-        raw_permissions = project.get("permissions", ())
+        merged_config.update(project)
+
+        raw_permissions = project.get("permissions", global_config.get("permissions", ()))
         if not isinstance(raw_permissions, (list, tuple)):
             raise TypeError("Project permissions must be a list")
         permission_rules = tuple(item for item in raw_permissions if isinstance(item, dict))
-        raw_plugins = project.get("plugins", project.get("plugin_paths", ()))
+        raw_plugins = project.get("plugins", project.get("plugin_paths", global_config.get("plugins", global_config.get("plugin_paths", ()))))
         if isinstance(raw_plugins, str):
             raw_plugins = [raw_plugins]
         if not isinstance(raw_plugins, (list, tuple)):
             raise TypeError("Project plugins must be a list of paths")
-        raw_mcp = project.get("mcp_servers", ())
+        raw_mcp = project.get("mcp_servers", global_config.get("mcp_servers", ()))
         if isinstance(raw_mcp, dict):
             raw_mcp = [
                 dict(value, name=name) if isinstance(value, dict) else value
@@ -337,9 +364,13 @@ class Settings(BaseModel):
         if not isinstance(raw_mcp, (list, tuple)):
             raise TypeError("Project mcp_servers must be a list or object")
         mcp_servers = tuple(item for item in raw_mcp if isinstance(item, dict))
-        compaction = project.get("context_compaction", {})
+        compaction = dict(global_config.get("context_compaction", {}))
         if not isinstance(compaction, dict):
+            compaction = {}
+        project_compaction = project.get("context_compaction", {})
+        if not isinstance(project_compaction, dict):
             raise TypeError("context_compaction must be an object")
+        compaction.update(project_compaction)
 
         # ── 4. Build the Settings instance ───────────────────────────────
         # Resolve all values with precedence, then construct the pydantic model.
@@ -348,11 +379,27 @@ class Settings(BaseModel):
             return get(name, default, legacy_name)
 
         # Resolve boolean fields
-        approval_required = boolean("DEVX_APPROVAL_REQUIRED", True, "DEV_APPROVAL_REQUIRED")
-        embeddings_enabled = boolean("DEVX_EMBEDDINGS_ENABLED", False, "DEV_EMBEDDINGS_ENABLED")
-        embeddings_offline = boolean("DEVX_EMBEDDINGS_OFFLINE", True, "DEV_EMBEDDINGS_OFFLINE")
+        approval_required = boolean(
+            "DEVX_APPROVAL_REQUIRED",
+            bool(merged_config.get("approval_required", True)),
+            "DEV_APPROVAL_REQUIRED",
+        )
+        embeddings_enabled = boolean(
+            "DEVX_EMBEDDINGS_ENABLED",
+            bool(merged_config.get("embeddings_enabled", merged_config.get("embeddings", False))),
+            "DEV_EMBEDDINGS_ENABLED",
+        )
+        embeddings_offline = boolean(
+            "DEVX_EMBEDDINGS_OFFLINE",
+            bool(merged_config.get("embeddings_offline", True)),
+            "DEV_EMBEDDINGS_OFFLINE",
+        )
         tracing_enabled = boolean("LANGSMITH_TRACING", False)
-        auto_context = boolean("DEVX_AUTO_CONTEXT", True, "DEV_AUTO_CONTEXT")
+        auto_context = boolean(
+            "DEVX_AUTO_CONTEXT",
+            bool(merged_config.get("auto_context", True)),
+            "DEV_AUTO_CONTEXT",
+        )
         context_compaction_enabled = boolean(
             "DEVX_CONTEXT_COMPACTION_ENABLED",
             bool(compaction.get("enabled", True)),
@@ -366,10 +413,10 @@ class Settings(BaseModel):
         )
 
         # Resolve integer fields using centralized constants
-        max_iterations = int(get("DEVX_MAX_ITERATIONS", "8", "DEV_MAX_ITERATIONS"))
-        max_tool_calls = int(get("DEVX_MAX_TOOL_CALLS", str(MAX_TOOL_CALLS_DEFAULT), "DEV_MAX_TOOL_CALLS"))
-        max_file_bytes = int(get("DEVX_MAX_FILE_BYTES", "1000000", "DEV_MAX_FILE_BYTES"))
-        max_context_files = int(get("DEVX_MAX_CONTEXT_FILES", str(MAX_CONTEXT_FILES_DEFAULT), "DEV_MAX_CONTEXT_FILES"))
+        max_iterations = int(get("DEVX_MAX_ITERATIONS", str(merged_config.get("max_iterations", 8)), "DEV_MAX_ITERATIONS"))
+        max_tool_calls = int(get("DEVX_MAX_TOOL_CALLS", str(merged_config.get("max_tool_calls", MAX_TOOL_CALLS_DEFAULT)), "DEV_MAX_TOOL_CALLS"))
+        max_file_bytes = int(get("DEVX_MAX_FILE_BYTES", str(merged_config.get("max_file_bytes", 1000000)), "DEV_MAX_FILE_BYTES"))
+        max_context_files = int(get("DEVX_MAX_CONTEXT_FILES", str(merged_config.get("max_context_files", MAX_CONTEXT_FILES_DEFAULT)), "DEV_MAX_CONTEXT_FILES"))
         max_context_messages = int(
             get("DEVX_MAX_CONTEXT_MESSAGES", str(compaction.get("max_messages", MAX_CONTEXT_MESSAGES_DEFAULT)), "DEV_MAX_CONTEXT_MESSAGES")
         )
@@ -386,44 +433,44 @@ class Settings(BaseModel):
         diagnostic_distillation_max_chars = int(
             get(
                 "DEVX_DIAGNOSTIC_DISTILLATION_MAX_CHARS",
-                str(DIAGNOSTIC_DISTILLATION_MAX_CHARS_DEFAULT),
+                str(merged_config.get("diagnostic_distillation_max_chars", DIAGNOSTIC_DISTILLATION_MAX_CHARS_DEFAULT)),
                 "DEV_DIAGNOSTIC_DISTILLATION_MAX_CHARS",
             )
         )
 
         # Resolve string fields with fallback to defaults
-        base_url = get("DEVX_BASE_URL", "http://localhost:4000/v1", "DEV_BASE_URL")
+        base_url = get("DEVX_BASE_URL", str(merged_config.get("base_url", "http://localhost:4000/v1")), "DEV_BASE_URL")
         api_key = get("DEVX_API_KEY", "sk-placeholder", "DEV_API_KEY")
-        model = get("DEVX_MODEL", "gpt-4o", "DEV_MODEL")
-        provider = get("DEVX_PROVIDER", "openai", "DEV_PROVIDER")
-        test_command = get("DEVX_TEST_COMMAND", "", "DEV_TEST_COMMAND")
-        unit_test_command = get("DEVX_UNIT_TEST_COMMAND", str(project.get("unit_test_command", "")), "DEV_UNIT_TEST_COMMAND")
-        integration_test_command = get("DEVX_INTEGRATION_TEST_COMMAND", str(project.get("integration_test_command", "")), "DEV_INTEGRATION_TEST_COMMAND")
-        test_impact_enabled = boolean("DEVX_TEST_IMPACT", bool(project.get("test_impact_enabled", True)), "DEV_TEST_IMPACT")
-        review_linter_enabled = boolean("DEVX_REVIEW_LINTER", bool(project.get("review_linter_enabled", True)), "DEV_REVIEW_LINTER")
-        lint_command = get("DEVX_LINT_COMMAND", "", "DEV_LINT_COMMAND")
+        model = get("DEVX_MODEL", str(merged_config.get("model", "gpt-4o")), "DEV_MODEL")
+        provider = get("DEVX_PROVIDER", str(merged_config.get("provider", "openai")), "DEV_PROVIDER")
+        test_command = get("DEVX_TEST_COMMAND", str(merged_config.get("test_command", "")), "DEV_TEST_COMMAND")
+        unit_test_command = get("DEVX_UNIT_TEST_COMMAND", str(merged_config.get("unit_test_command", "")), "DEV_UNIT_TEST_COMMAND")
+        integration_test_command = get("DEVX_INTEGRATION_TEST_COMMAND", str(merged_config.get("integration_test_command", "")), "DEV_INTEGRATION_TEST_COMMAND")
+        test_impact_enabled = boolean("DEVX_TEST_IMPACT", bool(merged_config.get("test_impact_enabled", True)), "DEV_TEST_IMPACT")
+        review_linter_enabled = boolean("DEVX_REVIEW_LINTER", bool(merged_config.get("review_linter_enabled", True)), "DEV_REVIEW_LINTER")
+        lint_command = get("DEVX_LINT_COMMAND", str(merged_config.get("lint_command", "")), "DEV_LINT_COMMAND")
         embedding_model = get(
-            "DEVX_EMBEDDING_MODEL", "sentence-transformers/all-MiniLM-L6-v2", "DEV_EMBEDDING_MODEL"
+            "DEVX_EMBEDDING_MODEL", str(merged_config.get("embedding_model", "sentence-transformers/all-MiniLM-L6-v2")), "DEV_EMBEDDING_MODEL"
         )
-        remote_ssh = get("DEVX_REMOTE_SSH", "", "DEV_REMOTE_SSH")
-        ssh_key_path = get("DEVX_SSH_KEY", "", "DEV_SSH_KEY")
-        ssh_known_hosts = get("DEVX_SSH_KNOWN_HOSTS", "", "DEV_SSH_KNOWN_HOSTS")
-        ssh_allow_unknown_keys = boolean("DEVX_SSH_ALLOW_UNKNOWN_KEYS", False, "DEV_SSH_ALLOW_UNKNOWN_KEYS")
-        container = get("DEVX_CONTAINER", "", "DEV_CONTAINER")
+        remote_ssh = get("DEVX_REMOTE_SSH", str(merged_config.get("remote_ssh", "")), "DEV_REMOTE_SSH")
+        ssh_key_path = get("DEVX_SSH_KEY", str(merged_config.get("ssh_key_path", "")), "DEV_SSH_KEY")
+        ssh_known_hosts = get("DEVX_SSH_KNOWN_HOSTS", str(merged_config.get("ssh_known_hosts", "")), "DEV_SSH_KNOWN_HOSTS")
+        ssh_allow_unknown_keys = boolean("DEVX_SSH_ALLOW_UNKNOWN_KEYS", bool(merged_config.get("ssh_allow_unknown_keys", False)), "DEV_SSH_ALLOW_UNKNOWN_KEYS")
+        container = get("DEVX_CONTAINER", str(merged_config.get("container", "")), "DEV_CONTAINER")
         policy_preset = str(
-            get("DEVX_POLICY_PRESET", str(project.get("policy_preset", "")), "DEV_POLICY_PRESET")
+            get("DEVX_POLICY_PRESET", str(merged_config.get("policy_preset", "")), "DEV_POLICY_PRESET")
         ).strip()
         secret_scan_mode = str(
             get(
                 "DEVX_SECRET_SCAN",
-                str(project.get("secret_scan_mode", SECRET_SCAN_MODE_DEFAULT)),
+                str(merged_config.get("secret_scan_mode", SECRET_SCAN_MODE_DEFAULT)),
                 "DEV_SECRET_SCAN",
             )
         ).strip().lower()
-        mode = str(get("DEVX_MODE", str(project.get("mode", "code")), "DEV_MODE")).strip().lower()
-        fallback_provider = str(get("DEVX_FALLBACK_PROVIDER", str(project.get("fallback_provider", "")), "DEV_FALLBACK_PROVIDER")).strip()
-        fallback_model = str(get("DEVX_FALLBACK_MODEL", str(project.get("fallback_model", "")), "DEV_FALLBACK_MODEL")).strip()
-        sandbox = str(get("DEVX_SANDBOX", str(project.get("sandbox", "none")), "DEV_SANDBOX")).strip().lower()
+        mode = str(get("DEVX_MODE", str(merged_config.get("mode", "code")), "DEV_MODE")).strip().lower()
+        fallback_provider = str(get("DEVX_FALLBACK_PROVIDER", str(merged_config.get("fallback_provider", "")), "DEV_FALLBACK_PROVIDER")).strip()
+        fallback_model = str(get("DEVX_FALLBACK_MODEL", str(merged_config.get("fallback_model", "")), "DEV_FALLBACK_MODEL")).strip()
+        sandbox = str(get("DEVX_SANDBOX", str(merged_config.get("sandbox", "none")), "DEV_SANDBOX")).strip().lower()
 
         # Resolve project config-derived fields
         permission_rules = tuple(item for item in raw_permissions if isinstance(item, dict))
@@ -531,22 +578,5 @@ class Settings(BaseModel):
 # ── Backwards-compatibility alias ─────────────────────────────────────
 
 DevState = Settings  # type: ignore[assignment]
-def _load_global_config() -> dict[str, Any]:
-    """Load user global configuration from ``~/.devx/config.json``.
 
-    Returns an empty dict if the file does not exist or is malformed.
-    Expected keys (non-secret): provider, model, embeddings, context_compaction fields,
-    mode, secret_scan_mode.  Secret keys (api_key) are stored separately in config.env
-    via UserConfig and have higher precedence than this file.
-    """
-    path = Path.home() / ".devx" / "config.json"
-    if not path.is_file():
-        return {}
-    try:
-        value = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeError, json.JSONDecodeError):
-        return {}
-    if not isinstance(value, dict):
-        return {}
-    return value
 

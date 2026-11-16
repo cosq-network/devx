@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import difflib
-import os
 import subprocess  # nosec B404 - commands are tokenized, shell=False, approval-gated, and policy-validated.
 from dataclasses import dataclass
 from pathlib import Path
@@ -335,19 +334,6 @@ class WorkspaceTools:
         except (OSError, subprocess.TimeoutExpired) as exc:
             return ToolResult(False, str(exc))
 
-    @staticmethod
-    def _terminate(process: subprocess.Popen) -> None:
-        try:
-            if os.name == "nt":
-                subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"], capture_output=True, check=False)  # nosec B603 B607
-            else:
-                import signal
-
-                os.killpg(os.getpgid(process.pid), signal.SIGKILL)
-            process.wait(timeout=5)
-        except (OSError, subprocess.TimeoutExpired):
-            process.kill()
-
     def _approved_path(self, path: str | Path, approved: bool) -> Path:
         return self.policy.path(Path(path), write=True, approved=approved, remote=self.backend.is_remote)
 
@@ -374,7 +360,3 @@ class WorkspaceTools:
     def _bound_text(self, value: str) -> str:
         return value.encode("utf-8")[: self._preview_bytes].decode("utf-8", errors="replace")
 
-    @staticmethod
-    def _args(command: list[str] | str) -> list[str]:
-        import shlex
-        return shlex.split(command, posix=False) if isinstance(command, str) else list(command)

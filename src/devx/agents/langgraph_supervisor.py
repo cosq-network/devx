@@ -53,10 +53,12 @@ class GraphState(TypedDict, total=False):
 
 class ConfiguredGraph:
     """Small adapter that supplies a stable LangGraph checkpoint thread ID."""
-    def __init__(self, graph: Any, thread_id: str, graph_builder: Any = None, session_db: Any = None, backend: Any = None):
+    def __init__(self, graph: Any, thread_id: str, graph_builder: Any = None, session_db: Any = None, backend: Any = None, connection: Any = None, registry: Any = None):
         self.graph, self.thread_id = graph, thread_id
         self.graph_builder, self.session_db = graph_builder, session_db
         self.backend = backend
+        self.connection = connection
+        self.registry = registry
 
     def _config(self, config: dict[str, Any] | None = None) -> dict[str, Any]:
         merged = dict(config or {})
@@ -64,6 +66,25 @@ class ConfiguredGraph:
         configurable.setdefault("thread_id", self.thread_id)
         merged["configurable"] = configurable
         return merged
+
+    def _cleanup(self) -> None:
+        if self.connection:
+            try:
+                self.connection.close()
+            except Exception:
+                pass
+            self.connection = None
+        if self.registry:
+            try:
+                self.registry.close()
+            except Exception:
+                pass
+            self.registry = None
+        if self.backend and getattr(self.backend, "is_remote", False):
+            try:
+                self.backend.close()
+            except Exception:
+                pass
 
     def invoke(self, state: GraphState, config: dict[str, Any] | None = None) -> dict[str, Any]:
         try:
@@ -102,11 +123,7 @@ class ConfiguredGraph:
             events.append({"type": "agent_error", "error": error_msg})
             return result
         finally:
-            if self.backend and getattr(self.backend, "is_remote", False):
-                try:
-                    self.backend.close()
-                except Exception:
-                    pass
+            self._cleanup()
 
     async def ainvoke(self, state: GraphState, config: dict[str, Any] | None = None) -> dict[str, Any]:
         if self.graph_builder is None or self.session_db is None:
@@ -130,11 +147,7 @@ class ConfiguredGraph:
                 events.append({"type": "agent_error", "error": error_msg})
                 return result
             finally:
-                if self.backend and getattr(self.backend, "is_remote", False):
-                    try:
-                        self.backend.close()
-                    except Exception:
-                        pass
+                self._cleanup()
         try:
             import aiosqlite
             from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
@@ -166,11 +179,7 @@ class ConfiguredGraph:
                 events.append({"type": "agent_error", "error": error_msg})
                 return result
             finally:
-                if self.backend and getattr(self.backend, "is_remote", False):
-                    try:
-                        self.backend.close()
-                    except Exception:
-                        pass
+                self._cleanup()
 
 
 def build_langgraph_supervisor(settings: Any, approvals: ApprovalManager, files: list[str] | None = None,
@@ -331,39 +340,43 @@ def build_langgraph_supervisor(settings: Any, approvals: ApprovalManager, files:
         if selected_paths != path_objects:
             state["files_in_context"] = [str(path) for path in selected_paths]
             emit(state, {"type": "context_selected", "files": state["files_in_context"]})
-        cached_plan = semantic_cache.get("plan:" + task, context_fingerprint) if semantic_cache else None
-        if cached_plan:
-            state["plan"] = cached_plan
-            emit(state, {"type": "cache_hit", "kind": "plan"})
+        if state.get("plan"):
+            # Plan was already supplied (e.g. approved in plan_first mode)
+            pass
         else:
-            planner_context = (
-                generate_file_manifest(selected_paths)
-                if getattr(settings, "decoupled_context_enabled", True) and selected_paths
-                else context
-            )
-            try:
-                from devx.llm import create_fallback_llm
-                fb_llm = create_fallback_llm(settings)
-                response = invoke_with_retry(
-                    create_llm(settings),
-                    "Create a concrete coding plan. Do not edit files. "
-                    f"Give special attention to the requested specialist perspective: {specialist}.\n\nTask:\n"
-                    + task + "\n\nContext:\n" + planner_context,
-                    provider=settings.provider,
-                    fallback_model=fb_llm,
-                    fallback_provider=getattr(settings, "fallback_provider", ""),
+            cached_plan = semantic_cache.get("plan:" + task, context_fingerprint) if semantic_cache else None
+            if cached_plan:
+                state["plan"] = cached_plan
+                emit(state, {"type": "cache_hit", "kind": "plan"})
+            else:
+                planner_context = (
+                    generate_file_manifest(selected_paths)
+                    if getattr(settings, "decoupled_context_enabled", True) and selected_paths
+                    else context
                 )
-            except Exception as exc:
-                error_msg = str(exc)
-                if _is_rate_limit_error(exc):
-                    error_msg = f"Rate limit exceeded: {error_msg}. Please wait and retry, or switch to a different model."
-                emit(state, {"type": "agent_error", "agent": "planner", "error": error_msg})
-                state["status"] = "failed"
-                state["result"] = f"Planner failed: {error_msg}"
-                return state
-            state["plan"] = str(getattr(response, "content", response))
-            if semantic_cache:
-                semantic_cache.set("plan:" + task, state["plan"], context_fingerprint)
+                try:
+                    from devx.llm import create_fallback_llm
+                    fb_llm = create_fallback_llm(settings)
+                    response = invoke_with_retry(
+                        create_llm(settings),
+                        "Create a concrete coding plan. Do not edit files. "
+                        f"Give special attention to the requested specialist perspective: {specialist}.\n\nTask:\n"
+                        + task + "\n\nContext:\n" + planner_context,
+                        provider=settings.provider,
+                        fallback_model=fb_llm,
+                        fallback_provider=getattr(settings, "fallback_provider", ""),
+                    )
+                except Exception as exc:
+                    error_msg = str(exc)
+                    if _is_rate_limit_error(exc):
+                        error_msg = f"Rate limit exceeded: {error_msg}. Please wait and retry, or switch to a different model."
+                    emit(state, {"type": "agent_error", "agent": "planner", "error": error_msg})
+                    state["status"] = "failed"
+                    state["result"] = f"Planner failed: {error_msg}"
+                    return state
+                state["plan"] = str(getattr(response, "content", response))
+                if semantic_cache:
+                    semantic_cache.set("plan:" + task, state["plan"], context_fingerprint)
         append_state_message(state, "planner", state["plan"])
         state["active_agent"] = "coder"
         state["iteration"] = state.get("iteration", 0) + 1
@@ -682,6 +695,8 @@ def build_langgraph_supervisor(settings: Any, approvals: ApprovalManager, files:
             graph,
             settings.session_db,
             backend=backend,
+            connection=connection,
+            registry=registry,
         )
     except (ImportError, TypeError):
-        return ConfiguredGraph(graph.compile(), session_id or run_id, backend=backend)
+        return ConfiguredGraph(graph.compile(), session_id or run_id, backend=backend, registry=registry)

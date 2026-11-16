@@ -8,11 +8,12 @@ Layout of the locations this module manages:
 
 ``~/.devx/``
     User-global devx state: ``config.json`` (non-secret settings),
-    ``config.env`` (credentials) and ``sessions.db`` (session history).
+    ``config.env`` (credentials), ``sessions.db`` (session history),
+    and ``knowledge_graph.db`` (approval memory).
 ``~/.cache/devx/``
     Downloaded embedding models and other regenerable caches.
-``<workspace>/.devx/`` and ``<workspace>/.env``
-    Project-scoped configuration and project credentials.
+``<workspace>/.devx/``
+    Project-scoped configuration.
 """
 
 from __future__ import annotations
@@ -45,7 +46,12 @@ def global_dir() -> Path:
 def global_config_paths() -> tuple[Path, ...]:
     """Return the user-global files removed by a global/session reset."""
     root = global_dir()
-    return (root / "config.json", root / "config.env", root / "sessions.db")
+    return (
+        root / "config.json",
+        root / "config.env",
+        root / "sessions.db",
+        root / "knowledge_graph.db",
+    )
 
 
 def cache_db_path() -> Path:
@@ -55,7 +61,7 @@ def cache_db_path() -> Path:
 
 def project_config_paths(workspace: Path) -> tuple[Path, ...]:
     """Return the project-scoped paths removed by a project reset."""
-    return (workspace / ".devx", workspace / ".env")
+    return (workspace / ".devx",)
 
 
 def _unlink(path: Path) -> bool:
@@ -122,9 +128,10 @@ def reset_project_config(workspace: Path) -> list[Path]:
     Returns the list of paths that were actually deleted.
     """
     removed: list[Path] = []
-    devx_dir, env_path = project_config_paths(workspace)
-    if _rmtree(devx_dir):
-        removed.append(devx_dir)
-    if _unlink(env_path):
-        removed.append(env_path)
+    for path in project_config_paths(workspace):
+        if path.is_dir():
+            if _rmtree(path):
+                removed.append(path)
+        elif _unlink(path):
+            removed.append(path)
     return removed

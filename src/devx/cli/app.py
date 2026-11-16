@@ -1311,12 +1311,12 @@ if typer is not None:
         reset_global: bool = typer.Option(
             False,
             "--global",
-            help="Reset only global config and sessions (~/.devx/config.json, config.env, sessions.db).",
+            help="Reset only global config and sessions (~/.devx/config.json, config.env, sessions.db, knowledge_graph.db).",
         ),
         reset_project: bool = typer.Option(
             False,
             "--project",
-            help="Reset only project-level config (.devx/ and .env). Keeps global config intact.",
+            help="Reset only project-level config (.devx/). Preserves .env and keeps global config intact.",
         ),
         reset_cache: bool = typer.Option(
             False,

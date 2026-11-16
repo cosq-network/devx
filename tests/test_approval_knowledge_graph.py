@@ -67,10 +67,13 @@ def test_ttl_in_future_defers_to_handler():
     assert manager.ask(pending) == ApprovalDecision.APPROVE
 
 
-def test_high_risk_overrides_approving_handler():
-    manager = ApprovalManager(lambda _request: ApprovalDecision.APPROVE)
+def test_high_risk_escalated_to_handler():
+    captured = []
+    manager = ApprovalManager(lambda req: captured.append(req) or ApprovalDecision.APPROVE)
     risky = ApprovalRequest("run", "shell", "rm -rf /", "r", risk_score=95)
-    assert manager.ask(risky) == ApprovalDecision.DENY
+    assert manager.ask(risky) == ApprovalDecision.APPROVE
+    assert len(captured) == 1
+    assert captured[0].approval_level == "high"
 
 
 def test_moderate_risk_uses_handler():

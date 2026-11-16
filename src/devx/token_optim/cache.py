@@ -29,12 +29,14 @@ class SemanticCache:
         self.namespace = namespace
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         with self._session() as conn:
-            conn.execute("CREATE TABLE IF NOT EXISTS cache (key TEXT PRIMARY KEY, query TEXT, response TEXT, embedding TEXT, namespace TEXT NOT NULL DEFAULT '', created_at TEXT DEFAULT CURRENT_TIMESTAMP)")
+            conn.execute("CREATE TABLE IF NOT EXISTS cache (key TEXT PRIMARY KEY, query TEXT, response TEXT, embedding TEXT, namespace TEXT NOT NULL DEFAULT '', fingerprint TEXT NOT NULL DEFAULT '', created_at TEXT DEFAULT CURRENT_TIMESTAMP)")
             columns = {row[1] for row in conn.execute("PRAGMA table_info(cache)")}
             if "embedding" not in columns:
                 conn.execute("ALTER TABLE cache ADD COLUMN embedding TEXT")
             if "namespace" not in columns:
                 conn.execute("ALTER TABLE cache ADD COLUMN namespace TEXT NOT NULL DEFAULT ''")
+            if "fingerprint" not in columns:
+                conn.execute("ALTER TABLE cache ADD COLUMN fingerprint TEXT NOT NULL DEFAULT ''")
 
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self.db_path, timeout=10)
@@ -68,8 +70,8 @@ class SemanticCache:
                 return None
             query_vector = self.embedder.embed([query])[0]
             for response, serialized in conn.execute(
-                "SELECT response,embedding FROM cache WHERE embedding IS NOT NULL AND namespace=?",
-                (self.namespace,),
+                "SELECT response,embedding FROM cache WHERE embedding IS NOT NULL AND namespace=? AND fingerprint=?",
+                (self.namespace, fingerprint),
             ):
                 try:
                     vector = json.loads(serialized)
@@ -91,8 +93,8 @@ class SemanticCache:
             embedding = json.dumps([float(value) for value in self.embedder.embed([query])[0]])
         with self._session() as conn:
             conn.execute(
-                "INSERT OR REPLACE INTO cache(key,query,response,embedding,namespace) VALUES(?,?,?,?,?)",
-                (self.key(query, fingerprint), query, response, embedding, self.namespace),
+                "INSERT OR REPLACE INTO cache(key,query,response,embedding,namespace,fingerprint) VALUES(?,?,?,?,?,?)",
+                (self.key(query, fingerprint), query, response, embedding, self.namespace, fingerprint),
             )
 
     def clear(self, namespace: str | None = None) -> int:

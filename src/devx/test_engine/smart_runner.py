@@ -121,7 +121,7 @@ class SmartTestRunner:
                 env = os.environ.copy()
                 env["PYTHONHASHSEED"] = str(i * 42)  # vary hash seed for ordering robustness
                 if self.tools is not None:
-                    res = self.tools.run(base_cmd, approved=True, timeout=timeout_per_run)
+                    res = self.tools.run(base_cmd, approved=True)
                     duration = time.time() - t0
                     durations.append(round(duration, 3))
                     if res.ok:

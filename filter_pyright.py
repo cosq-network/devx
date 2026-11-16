@@ -1,4 +1,5 @@
-import json, sys
+import json
+import sys
 
 data = json.load(sys.stdin)
 for d in data.get('generalDiagnostics', []):

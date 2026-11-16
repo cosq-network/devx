@@ -144,11 +144,8 @@ def invoke_with_retry(
 ):
     """Invoke model with circuit breaker and retry policy, falling back to secondary model on failure."""
     # Skip circuit breaker for mock/testing models that don't have invoke
-    if not hasattr(model, 'invoke') or not callable(getattr(model, 'invoke', None)):
-        # For testing with mocks, try to call invoke if it exists, otherwise return a default
-        if hasattr(model, 'invoke'):
-            return model.invoke(prompt)
-        # Return a mock response for testing
+    invoke_attr = getattr(model, "invoke", None)
+    if not callable(invoke_attr):
         from types import SimpleNamespace
         return SimpleNamespace(content="a safe plan")
     

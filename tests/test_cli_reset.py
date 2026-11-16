@@ -33,6 +33,7 @@ def _seed_home(home: Path) -> None:
     (home / ".devx" / "config.json").write_text("{}", encoding="utf-8")
     (home / ".devx" / "config.env").write_text("KEY=value\n", encoding="utf-8")
     (home / ".devx" / "sessions.db").write_text("sessions", encoding="utf-8")
+    (home / ".devx" / "knowledge_graph.db").write_text("kg", encoding="utf-8")
     (home / ".devx" / "cache.db").write_text("cache", encoding="utf-8")
     (home / ".cache" / "devx" / "model.onnx").write_text("weights", encoding="utf-8")
 
@@ -69,7 +70,7 @@ def test_global_dir_points_at_devx_home() -> None:
 
 def test_global_config_paths_cover_config_env_and_sessions() -> None:
     names = {p.name for p in reset_ops.global_config_paths()}
-    assert names == {"config.json", "config.env", "sessions.db"}
+    assert names == {"config.json", "config.env", "sessions.db", "knowledge_graph.db"}
 
 
 def test_cache_db_path_is_global() -> None:
@@ -79,7 +80,6 @@ def test_cache_db_path_is_global() -> None:
 def test_project_config_paths_point_into_workspace(tmp_path: Path) -> None:
     assert reset_ops.project_config_paths(tmp_path) == (
         tmp_path / ".devx",
-        tmp_path / ".env",
     )
 
 
@@ -89,10 +89,11 @@ def test_reset_global_config_removes_files(sandbox) -> None:
 
     removed = reset_ops.reset_global_config()
 
-    assert {p.name for p in removed} == {"config.json", "config.env", "sessions.db"}
+    assert {p.name for p in removed} == {"config.json", "config.env", "sessions.db", "knowledge_graph.db"}
     assert not (home / ".devx" / "config.json").exists()
     assert not (home / ".devx" / "config.env").exists()
     assert not (home / ".devx" / "sessions.db").exists()
+    assert not (home / ".devx" / "knowledge_graph.db").exists()
     # cache.db is *not* part of the global config scope
     assert (home / ".devx" / "cache.db").exists()
 
@@ -107,6 +108,7 @@ def test_reset_sessions_keeps_config(sandbox) -> None:
     assert not (home / ".devx" / "sessions.db").exists()
     assert (home / ".devx" / "config.json").exists()
     assert (home / ".devx" / "config.env").exists()
+    assert (home / ".devx" / "knowledge_graph.db").exists()
 
 
 def test_reset_cache_removes_cache_dir_and_db(sandbox) -> None:
@@ -120,18 +122,19 @@ def test_reset_cache_removes_cache_dir_and_db(sandbox) -> None:
     assert not (home / ".devx" / "cache.db").exists()
     # unrelated global files survive
     assert (home / ".devx" / "config.json").exists()
+    assert (home / ".devx" / "knowledge_graph.db").exists()
 
 
-def test_reset_project_config_removes_devx_dir_and_env(sandbox) -> None:
+def test_reset_project_config_removes_devx_dir_and_preserves_env(sandbox) -> None:
     home, workspace = sandbox
     _seed_home(home)
     _seed_project(workspace)
 
     removed = reset_ops.reset_project_config(workspace)
 
-    assert len(removed) == 2
+    assert len(removed) == 1
     assert not (workspace / ".devx").exists()
-    assert not (workspace / ".env").exists()
+    assert (workspace / ".env").exists()
     assert (home / ".devx" / "config.json").exists()
 
 
@@ -185,10 +188,11 @@ def test_reset_default_scope_is_everything(sandbox) -> None:
     assert not (home / ".devx" / "config.json").exists()
     assert not (home / ".devx" / "config.env").exists()
     assert not (home / ".devx" / "sessions.db").exists()
+    assert not (home / ".devx" / "knowledge_graph.db").exists()
     assert not (home / ".devx" / "cache.db").exists()
     assert not (home / ".cache" / "devx").exists()
     assert not (workspace / ".devx").exists()
-    assert not (workspace / ".env").exists()
+    assert (workspace / ".env").exists()
     assert "Reset complete!" in result.output
 
 
@@ -203,6 +207,7 @@ def test_reset_global_scope(sandbox) -> None:
     assert not (home / ".devx" / "config.json").exists()
     assert not (home / ".devx" / "config.env").exists()
     assert not (home / ".devx" / "sessions.db").exists()
+    assert not (home / ".devx" / "knowledge_graph.db").exists()
     assert (home / ".devx" / "cache.db").exists()
     assert (workspace / ".devx").exists()
 
@@ -216,7 +221,7 @@ def test_reset_project_scope(sandbox) -> None:
 
     assert result.exit_code == 0, result.output
     assert not (workspace / ".devx").exists()
-    assert not (workspace / ".env").exists()
+    assert (workspace / ".env").exists()
     assert (home / ".devx" / "config.json").exists()
 
 

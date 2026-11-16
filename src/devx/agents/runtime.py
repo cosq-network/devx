@@ -296,7 +296,9 @@ def build_coding_agent(
         """Probe a test multiple times in isolated processes to verify stability."""
         consume_tool_call()
         cmd = ["python", "-m", "pytest", test_target, "-q"]
-        if not allowed("shell", " ".join(cmd), "Flakiness check may execute tests."):
+        cmd_str = " ".join(cmd)
+        requires_approval, _ = tools.check_approval("shell", cmd_str)
+        if requires_approval and not allowed("command", cmd_str, "Flakiness check may execute tests."):
             tools.cancellation.raise_if_cancelled()
             return "TEST EXECUTION DENIED: request user approval."
         from devx.test_engine.smart_runner import SmartTestRunner
