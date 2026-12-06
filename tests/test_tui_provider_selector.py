@@ -22,7 +22,7 @@ from devx.config import Settings
 from devx.configuration import PROVIDERS, ModelInfo
 from devx.tui.components.modals import ProviderSelectionModal
 
-SUPPORTED_PROVIDERS = {"openai", "openrouter", "anthropic", "ollama"}
+SUPPORTED_PROVIDERS = {"openai", "openrouter", "anthropic", "gemini", "google", "ollama", "baseten"}
 
 
 # ── fakes ─────────────────────────────────────────────────────────────────────

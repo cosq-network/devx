@@ -61,7 +61,8 @@ def validate_init(provider: str, model: str, api_key: str, base_url: str = "") -
         return f"{provider} is not a recognized provider."
     if provider != "ollama" and not api_key.strip():
         return "Enter an API key, or choose Ollama for a local model."
-    if not base_url.strip() and not PROVIDERS[provider].get("base_url"):
+    provider_info = PROVIDERS[provider]
+    if not base_url.strip() and not provider_info.get("base_url") and provider_info.get("adapter") != "gemini":
         return f"{provider} requires a base URL."
     if not model.strip():
         return "Select a coding model."
@@ -158,6 +159,10 @@ class InitWizard(App):
         width: 100%;
         margin-bottom: 1;
     }
+    #wizard-openrouter-login {
+        width: 100%;
+        margin-bottom: 1;
+    }
     #wizard-error {
         color: $error;
         height: 1;
@@ -208,6 +213,8 @@ class InitWizard(App):
                 prompt="Provider",
                 id="wizard-provider",
             )
+            yield Label("", id="wizard-provider-hint")
+            yield Button("Sign in with OpenRouter", id="wizard-openrouter-login")
             yield Select(
                 model_options(models),
                 value=selected_model,
@@ -236,6 +243,7 @@ class InitWizard(App):
                 yield Button("Cancel", id="wizard-cancel")
 
     def on_mount(self) -> None:
+        self._update_provider_hint()
         self.query_one("#wizard-provider", Select).focus()
 
     def on_key(self, event) -> None:
@@ -262,11 +270,26 @@ class InitWizard(App):
             return
         self._refresh_provider_fields()
 
+    def _update_provider_hint(self) -> None:
+        provider = str(self.query_one("#wizard-provider", Select).value)
+        hint = ""
+        if provider == "baseten":
+            hint = "Dedicated deployments: https://model-{id}.api.baseten.co/environments/production/sync/v1"
+        elif provider == "openrouter":
+            hint = "You can sign in with your OpenRouter account (OAuth PKCE)."
+        self.query_one("#wizard-provider-hint", Label).update(hint)
+        try:
+            btn = self.query_one("#wizard-openrouter-login", Button)
+            btn.display = provider == "openrouter"
+        except Exception:
+            pass
+
     def _refresh_provider_fields(self) -> None:
         from devx.configuration import PROVIDERS, catalog_models
         from devx.tui.components.modals import model_options
 
         provider = str(self.query_one("#wizard-provider", Select).value)
+        self._update_provider_hint()
         self.query_one("#wizard-base-url", Input).value = PROVIDERS.get(provider, {}).get("base_url", "")
         models = catalog_models(provider)
         model_select = self.query_one("#wizard-model", Select)
@@ -277,9 +300,59 @@ class InitWizard(App):
         if event.button.id == "wizard-cancel":
             self._cancel()
             return
+        if event.button.id == "wizard-openrouter-login":
+            self._login_openrouter()
+            return
         if event.button.id != "wizard-save":
             return
         self._save()
+
+    def _login_openrouter(self) -> None:
+        import threading
+        from devx.auth.openrouter import OpenRouterOAuthError, login_openrouter
+
+        self.query_one("#wizard-error", Label).update("Opening browser for OpenRouter sign-in...")
+        try:
+            self.query_one("#wizard-openrouter-login", Button).disabled = True
+        except Exception:
+            pass
+
+        def worker() -> None:
+            try:
+                result = login_openrouter(
+                    open_browser=True,
+                    timeout=300.0,
+                    notify=lambda url: self.call_from_thread(
+                        self.query_one("#wizard-error", Label).update,
+                        f"Sign-in URL: {url}",
+                    ),
+                )
+                self.call_from_thread(self._on_openrouter_login_success, result.api_key)
+            except (OpenRouterOAuthError, Exception) as exc:
+                self.call_from_thread(self._on_openrouter_login_error, str(exc))
+
+        threading.Thread(target=worker, daemon=True, name="devx-openrouter-oauth-wizard").start()
+
+    def _on_openrouter_login_success(self, api_key: str) -> None:
+        try:
+            self.query_one("#wizard-api-key", Input).value = api_key
+            self.query_one("#wizard-error", Label).update("OpenRouter sign-in complete. API key filled in.")
+        except Exception:
+            pass
+        try:
+            self.query_one("#wizard-openrouter-login", Button).disabled = False
+        except Exception:
+            pass
+
+    def _on_openrouter_login_error(self, message: str) -> None:
+        try:
+            self.query_one("#wizard-error", Label).update(f"OpenRouter sign-in failed: {message}")
+        except Exception:
+            pass
+        try:
+            self.query_one("#wizard-openrouter-login", Button).disabled = False
+        except Exception:
+            pass
 
     def _cancel(self) -> None:
         self.cancelled = True

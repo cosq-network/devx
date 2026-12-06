@@ -1,5 +1,6 @@
 from pathlib import Path
 
+import pytest
 from typer.testing import CliRunner
 
 from devx.cli.app import app
@@ -38,6 +39,33 @@ def test_price_for_dash_free_suffix_is_not_free():
 def test_price_for_unknown_model_returns_none():
     assert price_for("totally-made-up-model") is None
     assert price_for("") is None
+
+
+def test_price_for_baseten_models():
+    glm = price_for("zai-org/GLM-5.3")
+    assert glm is not None
+    assert glm.input_per_million == 1.40
+    assert glm.output_per_million == 4.40
+
+    flash = price_for("zai-org/GLM-5.3-Flash")
+    assert flash is not None
+    assert flash.input_per_million == 0.15
+    assert flash.output_per_million == 0.50
+
+    deepseek = price_for("deepseek-ai/DeepSeek-V4.1-Flash")
+    assert deepseek is not None
+    assert deepseek.input_per_million == 0.30
+    assert deepseek.output_per_million == 1.20
+
+    kimi_pro = price_for("moonshotai/Kimi-K3.1-Pro")
+    kimi = price_for("moonshotai/Kimi-K3")
+    assert kimi_pro is not None and kimi is not None
+    assert kimi_pro.input_per_million == 2.00
+    assert kimi.input_per_million == 3.00
+    assert kimi_pro.output_per_million == 10.00
+    assert kimi.output_per_million == 15.00
+
+    assert estimate_cost("zai-org/GLM-5.3", 1_000_000, 1_000_000) == pytest.approx(5.80)
 
 
 def test_estimate_cost_math_and_unknown():

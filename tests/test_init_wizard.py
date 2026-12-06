@@ -111,8 +111,8 @@ class TestValidateInit:
         )
 
     def test_unknown_provider_rejected(self):
-        assert validate_init("google", "gemini-2.0-flash", "sk", "") == (
-            "google is not a recognized provider."
+        assert validate_init("not-a-provider", "gemini-2.0-flash", "sk", "") == (
+            "not-a-provider is not a recognized provider."
         )
 
     def test_model_required(self):
@@ -123,6 +123,14 @@ class TestValidateInit:
     def test_valid_ollama_without_key(self):
         assert validate_init("ollama", "qwen2.5-coder:7b", "",
                              "http://localhost:11434/v1") is None
+
+    def test_valid_baseten_with_key(self):
+        assert validate_init("baseten", "zai-org/GLM-5.3", "sk-test") is None
+
+    def test_baseten_requires_api_key(self):
+        assert validate_init("baseten", "zai-org/GLM-5.3", "") == (
+            "Enter an API key, or choose Ollama for a local model."
+        )
 
 
 class TestProjectPrefill:

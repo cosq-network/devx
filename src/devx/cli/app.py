@@ -651,7 +651,7 @@ if typer is not None:
 
     @app.command()
     def init(
-        provider: str | None = typer.Option(None, "--provider", "-p", help="LLM provider (openai, anthropic, ollama, openrouter)"),
+        provider: str | None = typer.Option(None, "--provider", "-p", help="LLM provider (openai, anthropic, gemini, ollama, openrouter, baseten)"),
         model: str | None = typer.Option(None, "--model", "-m", help="Model name"),
         api_key: str | None = typer.Option(None, "--api-key", "-k", help="API key"),
         base_url: str | None = typer.Option(None, "--base-url", "-u", help="Base URL for API"),
@@ -712,6 +712,11 @@ if typer is not None:
             raise typer.Exit(1)
 
         provider_info = PROVIDERS[provider]
+        if provider == "baseten":
+            typer.echo(
+                "  Hint: for Baseten dedicated deployments, set base URL to "
+                "https://model-{id}.api.baseten.co/environments/production/sync/v1"
+            )
 
         # Model selection
         if model is None and not non_interactive:
@@ -738,16 +743,48 @@ if typer is not None:
             models = catalog_models(provider)
             model = models[0].identifier if models else "gpt-4o"
 
-        # API key
+        # API key / auth
         if api_key is None and provider != "ollama" and not non_interactive:
-            api_key = typer.prompt("API key", hide_input=True)
+            if provider == "openrouter":
+                use_oauth = typer.confirm("Sign in with OpenRouter in browser? (OAuth PKCE)", default=True)
+                if use_oauth:
+                    from devx.auth.openrouter import OpenRouterOAuthError, login_openrouter, parse_manual_code
+
+                    def notify(url: str) -> None:
+                        typer.echo("Open this URL to sign in to OpenRouter:")
+                        typer.echo(url)
+
+                    def manual_code_provider(url: str) -> str | None:
+                        try:
+                            raw = typer.prompt("Paste callback URL or authorization code", default="")
+                        except Exception:
+                            return None
+                        return parse_manual_code(raw)
+
+                    try:
+                        result = login_openrouter(
+                            open_browser=True,
+                            timeout=300.0,
+                            notify=notify,
+                            manual_code_provider=manual_code_provider if _is_interactive_tty() else None,
+                        )
+                        api_key = result.api_key
+                        typer.echo("OpenRouter sign-in complete.")
+                    except OpenRouterOAuthError as exc:
+                        typer.echo(f"OpenRouter sign-in failed: {exc}")
+                        api_key = typer.prompt("API key", hide_input=True)
+                else:
+                    api_key = typer.prompt("API key", hide_input=True)
+            else:
+                api_key = typer.prompt("API key", hide_input=True)
         elif api_key is None and provider == "ollama":
             api_key = "ollama"
 
         # Base URL: prompt only for providers without a canonical URL, and only
-        # when an interactive terminal is available.
+        # when an interactive terminal is available. Gemini/Google uses the
+        # provider SDK directly and does not take an OpenAI-compatible base URL.
         if base_url is None:
-            if provider_info["base_url"] or non_interactive or not _is_interactive_tty():
+            if provider_info["base_url"] or provider_info.get("adapter") == "gemini" or non_interactive or not _is_interactive_tty():
                 base_url = provider_info["base_url"]
             else:
                 base_url = typer.prompt("Base URL", default="http://localhost:4000/v1")
@@ -1395,3 +1432,240 @@ if typer is not None:
             typer.echo("Nothing to remove - devx was already clean.")
 
         typer.echo(_RESET_COMPLETION_MESSAGES[scope])
+
+    # ── SSH and Remote Management Sub-commands ──────────────────────────────
+
+    # -- Auth Sub-commands -----------------------------------------------------
+
+    auth_app = typer.Typer(help="Authenticate with supported providers.")
+
+    @auth_app.command("login")
+    def auth_login(
+        provider: str = typer.Argument("openrouter", help="Provider to authenticate with (currently: openrouter)"),
+        no_browser: bool = typer.Option(False, "--no-browser", help="Do not open a browser; print the sign-in URL and wait for manual callback/code."),
+        timeout: float = typer.Option(300.0, "--timeout", help="Seconds to wait for OAuth callback."),
+    ) -> None:
+        """Sign in to a provider using OAuth PKCE where supported."""
+        from devx.auth.openrouter import OpenRouterOAuthError, login_openrouter, parse_manual_code
+        from devx.configuration import ConfigurationError, UserConfig, mask_secret
+
+        name = provider.lower().strip()
+        if name != "openrouter":
+            raise typer.BadParameter("Only 'openrouter' OAuth login is supported right now.")  # type: ignore[attr-defined]
+
+        def notify(url: str) -> None:
+            typer.echo("Open this URL to sign in to OpenRouter:")
+            typer.echo(url)
+            if no_browser:
+                typer.echo("After authorizing, paste the full callback URL or the code here.")
+
+        def manual_code_provider(url: str) -> str | None:
+            if not no_browser and not _is_interactive_tty():
+                return None
+            try:
+                raw = typer.prompt("Paste callback URL or authorization code", default="")
+            except Exception:
+                return None
+            return parse_manual_code(raw)
+
+        try:
+            result = login_openrouter(
+                open_browser=not no_browser,
+                timeout=timeout,
+                notify=notify,
+                manual_code_provider=manual_code_provider if (no_browser or _is_interactive_tty()) else None,
+            )
+        except OpenRouterOAuthError as exc:
+            typer.echo(f"OpenRouter sign-in failed: {exc}")
+            raise typer.Exit(1) from exc
+
+        try:
+            config = UserConfig()
+            config.set_provider("openrouter")
+            config.set_api_key(result.api_key)
+        except ConfigurationError as exc:
+            typer.echo(f"Signed in, but failed to save credentials: {exc}")
+            raise typer.Exit(1) from exc
+
+        typer.echo(f"OpenRouter sign-in complete. API key saved ({mask_secret(result.api_key)}).")
+        typer.echo("Provider set to openrouter. Run 'devx init' or 'devx' to start.")
+
+    @auth_app.command("status")
+    def auth_status() -> None:
+        """Show authentication status for supported providers."""
+        from devx.config import Settings
+        from devx.configuration import mask_secret
+
+        settings = Settings.load()
+        provider = (settings.provider or "").lower().strip()
+        key_configured = bool(settings.api_key and settings.api_key != "sk-placeholder")
+        typer.echo(f"Active provider: {provider or '<none>'}")
+        typer.echo(f"Active model: {settings.model}")
+        typer.echo(f"API key: {mask_secret(settings.api_key)}")
+        if provider == "openrouter":
+            typer.echo(f"OpenRouter OAuth: {'configured' if key_configured else 'not configured'}")
+        else:
+            typer.echo("OpenRouter OAuth: not active (use 'devx auth login openrouter')")
+
+    @auth_app.command("logout")
+    def auth_logout(
+        provider: str = typer.Argument("openrouter", help="Provider to sign out from (currently: openrouter)"),
+    ) -> None:
+        """Remove stored credentials for a provider."""
+        from devx.config import Settings
+        from devx.configuration import UserConfig
+
+        name = provider.lower().strip()
+        if name != "openrouter":
+            raise typer.BadParameter("Only 'openrouter' logout is supported right now.")  # type: ignore[attr-defined]
+
+        settings = Settings.load()
+        if settings.provider.lower().strip() != "openrouter":
+            typer.echo("Active provider is not openrouter; no OpenRouter credentials removed.")
+            raise typer.Exit(0)
+        if not settings.api_key or settings.api_key == "sk-placeholder":
+            typer.echo("No OpenRouter API key configured.")
+            raise typer.Exit(0)
+
+        UserConfig().reset(("DEVX_API_KEY", "DEV_API_KEY"))
+        typer.echo("Removed OpenRouter API key from user config.")
+
+    app.add_typer(auth_app, name="auth")
+
+    ssh_app = typer.Typer(help="Manage saved SSH connections.")
+    app.add_typer(ssh_app, name="ssh")
+
+    @ssh_app.command(name="list")
+    def ssh_list() -> None:
+        """List all saved SSH connections."""
+        from devx.harness.ssh_connections import SavedConnectionsStore
+        conns = SavedConnectionsStore().load_all()
+        if not conns:
+            typer.echo("No saved SSH connections found in ~/.devx/connections.json.")
+            return
+        typer.echo("Saved SSH Connections:")
+        for c in conns:
+            typer.echo(f"  • {c.name} ({c.id}) -> {c.to_uri()}")
+
+    @ssh_app.command(name="add")
+    def ssh_add(
+        name: str,
+        host: str,
+        port: int = typer.Option(22, "--port", "-p"),  # type: ignore[attr-defined]
+        user: str = typer.Option("root", "--user", "-u"),  # type: ignore[attr-defined]
+        path: str = typer.Option(".", "--path"),  # type: ignore[attr-defined]
+        key: str | None = typer.Option(None, "--key", "-k"),  # type: ignore[attr-defined]
+    ) -> None:
+        """Add or update a saved SSH connection."""
+        from devx.harness.ssh_connections import SavedConnectionsStore, SavedSSHConnection
+        store = SavedConnectionsStore()
+        conn_id = name.lower().replace(" ", "-")
+        conn = SavedSSHConnection(
+            id=conn_id,
+            name=name,
+            host=host,
+            port=port,
+            username=user,
+            remote_path=path,
+            key_filename=key,
+        )
+        store.save(conn)
+        typer.echo(f"Saved connection '{name}' ({conn.to_uri()}).")
+
+    @ssh_app.command(name="remove")
+    def ssh_remove(name_or_id: str) -> None:
+        """Remove a saved SSH connection."""
+        from devx.harness.ssh_connections import SavedConnectionsStore
+        store = SavedConnectionsStore()
+        if store.delete(name_or_id):
+            typer.echo(f"Removed SSH connection '{name_or_id}'.")
+        else:
+            typer.echo(f"SSH connection '{name_or_id}' not found.")
+
+    @ssh_app.command(name="test")
+    def ssh_test(name_or_id: str) -> None:
+        """Test connectivity and measure latency to a saved SSH connection."""
+        from devx.harness.ssh_connections import SavedConnectionsStore
+        store = SavedConnectionsStore()
+        conn = store.get(name_or_id)
+        if not conn:
+            typer.echo(f"SSH connection '{name_or_id}' not found.")
+            raise typer.Exit(1)
+        typer.echo(f"Testing connection to {conn.name} ({conn.host}:{conn.port})...")
+        ok, msg, latency = store.test_connection(conn)
+        if ok:
+            typer.echo(f"PASS: {msg} (Latency: {latency} ms)")
+        else:
+            typer.echo(f"FAIL: {msg} (Latency: {latency} ms)")
+            raise typer.Exit(1)
+
+    remote_app = typer.Typer(help="Manage and run remote VPS sessions.")
+    app.add_typer(remote_app, name="remote")
+
+    def _resolve_remote_backend(remote: str | None):
+        from devx.harness.ssh_backend import SshConfig, SshWorkspaceBackend
+        from devx.harness.ssh_connections import SavedConnectionsStore
+        if not remote:
+            settings = _load_settings()
+            remote = settings.remote_ssh
+        if not remote:
+            typer.echo("Error: specify --remote <uri-or-name> or configure DEVX_REMOTE_SSH.")
+            raise typer.Exit(1)
+        # Check if remote is a saved connection name
+        saved = SavedConnectionsStore().get(remote)
+        if saved:
+            cfg = saved.to_ssh_config()
+        else:
+            cfg = SshConfig.from_uri(remote)
+        return SshWorkspaceBackend(cfg)
+
+    @remote_app.command(name="list")
+    def remote_list(remote: str | None = typer.Option(None, "--remote", "-r")) -> None:  # type: ignore[attr-defined]
+        """List sessions running on remote VPS."""
+        from devx.harness.remote_client import RemoteSessionClient
+        backend = _resolve_remote_backend(remote)
+        client = RemoteSessionClient(backend)
+        sessions = client.list_sessions()
+        if not sessions:
+            typer.echo("No sessions found on remote VPS.")
+            return
+        typer.echo("Remote VPS Sessions:")
+        for s in sessions:
+            badge = "RUNNING" if s.is_active else s.status.upper()
+            typer.echo(f"  • [{badge}] {s.session_id[:8]} - {s.task[:40]} (step {s.current_step}/{s.max_iterations})")
+
+    @remote_app.command(name="launch")
+    def remote_launch(
+        prompt: str,
+        remote: str | None = typer.Option(None, "--remote", "-r"),  # type: ignore[attr-defined]
+        approve_all: bool = typer.Option(False, "--approve-all"),  # type: ignore[attr-defined]
+        max_iterations: int = typer.Option(8, "--max-iterations"),  # type: ignore[attr-defined]
+    ) -> None:
+        """Launch a detached autonomous session on remote VPS."""
+        from devx.harness.remote_runner import launch_remote_session
+        backend = _resolve_remote_backend(remote)
+        sid, pid = launch_remote_session(backend, prompt, approve_all=approve_all, max_iterations=max_iterations)
+        typer.echo(f"Launched detached session on remote VPS!\nSession ID: {sid}\nRemote PID: {pid}")
+
+    @remote_app.command(name="attach")
+    def remote_attach(
+        session_id: str,
+        remote: str | None = typer.Option(None, "--remote", "-r"),  # type: ignore[attr-defined]
+    ) -> None:
+        """Attach to a remote session and display progress/events."""
+        from devx.harness.remote_client import InvalidRemoteSessionId, RemoteSessionClient
+        backend = _resolve_remote_backend(remote)
+        client = RemoteSessionClient(backend)
+        try:
+            session = client.get_session(session_id)
+        except InvalidRemoteSessionId as exc:
+            typer.echo(f"Error: {exc}")
+            raise typer.Exit(2) from exc
+        if not session:
+            typer.echo(f"Remote session '{session_id}' not found.")
+            raise typer.Exit(1)
+        typer.echo(f"Attached to session {session.session_id[:8]} (Status: {session.status})")
+        events = client.get_events(session.session_id)
+        typer.echo(f"Events ({len(events)}):")
+        for ev in events[-15:]:
+            typer.echo(f"  • {ev.get('type')}: {ev.get('data')}")

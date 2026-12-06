@@ -72,6 +72,7 @@ class DevTUI(App):
         ("ctrl+q", "quit", "Quit"),
         ("escape", "cancel", "Cancel run"),
         ("ctrl+p", "open_provider_selector", "Provider"),
+        ("ctrl+s", "open_ssh_manager", "SSH"),
     ]
     DOUBLE_CTRL_C_WINDOW: ClassVar[float] = 1.5
     CSS = """
@@ -273,7 +274,7 @@ class DevTUI(App):
         color: #e0e0e0;
         text-style: bold;
     }
-    #setup-help, #setup-error {
+    #setup-help, #setup-error, #setup-provider-hint {
         color: #999999;
         margin-bottom: 1;
     }
@@ -364,6 +365,10 @@ class DevTUI(App):
     def action_cancel(self) -> None:
         self.actions.cancel_run()
 
+    def action_open_ssh_manager(self) -> None:
+        from devx.tui.components.ssh_modal import SSHConnectionManagerModal
+        self.push_screen(SSHConnectionManagerModal(self))
+
     def _call_on_ui_thread(self, callback, *args, **kwargs):
         """Run a UI mutation on Textual's app thread when called remotely."""
         call_from_thread = getattr(self, "call_from_thread", None)
@@ -423,9 +428,10 @@ class DevTUI(App):
     def _workspace_display(self) -> str:
         """Return the active local or remote workspace for the status bar."""
         remote = getattr(self, "_remote_ssh", "")
+        local_dir = str(getattr(self, "_workspace", Path.cwd()))
         if remote and getattr(self, "_remote_backend", None) is not None:
-            return str(remote)
-        return str(getattr(self, "_workspace", Path.cwd()))
+            return f"{local_dir} ⇄ {remote}"
+        return local_dir
 
     def update_workspace_status(self) -> None:
         try:
@@ -618,6 +624,17 @@ class DevTUI(App):
                 self.models.select_model(model_value)
             else:
                 self.models.show_models(model_value)
+        elif value == "/login" or value.startswith("/login "):
+            provider = value.partition(" ")[2].strip() or "openrouter"
+            self.actions.login_provider(provider)
+        elif value == "/auth" or value == "/auth status":
+            self.actions.auth_status()
+        elif value == "/auth login" or value.startswith("/auth login "):
+            provider = value.partition(" ")[2].partition(" ")[2].strip() or "openrouter"
+            self.actions.login_provider(provider)
+        elif value == "/auth logout" or value.startswith("/auth logout "):
+            provider = value.partition(" ")[2].partition(" ")[2].strip() or "openrouter"
+            self.actions.auth_logout(provider)
         elif value == "/api-key set":
             self.actions.set_api_key()
         elif value == "/config show":
@@ -663,8 +680,18 @@ class DevTUI(App):
             self.actions.connect_remote(uri)
         elif value in {"/remote disconnect", "/remote reset"}:
             self.actions.disconnect_remote()
+        elif value == "/remote sessions":
+            self.actions.list_remote_sessions()
+        elif value.startswith("/remote attach "):
+            self.actions.attach_remote_session(value.partition(" ")[2].strip())
+        elif value.startswith("/remote launch "):
+            self.actions.launch_remote_session(value.partition(" ")[2].strip())
         elif value == "/remote":
-            self._write("Usage: /remote connect <ssh-uri> or /remote disconnect")
+            self._write("Usage: /remote connect <ssh-uri>, /remote disconnect, /remote sessions, /remote attach <id>, /remote launch <prompt>")
+        elif value in {"/ssh", "/connections"}:
+            self.action_open_ssh_manager()
+        elif value == "/sync" or value.startswith("/sync "):
+            self.actions.sync_files(value.partition(" ")[2].strip())
         elif value == "/review" or value.startswith("/review "):
             focus = value.partition(" ")[2].strip() if value.startswith("/review ") else "all"
             self.actions.run_review(focus=focus)

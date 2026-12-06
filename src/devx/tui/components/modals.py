@@ -207,6 +207,8 @@ class ProviderSetupModal(ModalScreen):
             )
             yield Label(help_text, id="setup-help")
             yield Select(options, value=provider, prompt="Provider", id="setup-provider")
+            yield Label("", id="setup-provider-hint")
+            yield Button("Sign in with OpenRouter", id="setup-openrouter-login")
             yield Input(
                 value="" if self.settings.api_key == "sk-placeholder" else self.settings.api_key,
                 placeholder="API key (not required for Ollama)",
@@ -222,6 +224,7 @@ class ProviderSetupModal(ModalScreen):
 
     def on_mount(self) -> None:
         from textual.widgets import Select
+        self._update_provider_hint(str(self.query_one("#setup-provider", Select).value))
         self.query_one("#setup-provider", Select).focus()
 
     def on_key(self, event) -> None:
@@ -229,12 +232,25 @@ class ProviderSetupModal(ModalScreen):
             event.stop()
             self.dismiss()
 
+    def _update_provider_hint(self, provider: str) -> None:
+        hint = ""
+        if provider == "baseten":
+            hint = "Dedicated deployments: https://model-{id}.api.baseten.co/environments/production/sync/v1"
+        elif provider == "openrouter":
+            hint = "You can sign in with your OpenRouter account (OAuth PKCE)."
+        self.query_one("#setup-provider-hint", Label).update(hint)
+        try:
+            self.query_one("#setup-openrouter-login", Button).display = provider == "openrouter"
+        except Exception:
+            pass
+
     def on_select_changed(self, event: Select.Changed) -> None:
         from devx.configuration import PROVIDERS, catalog_models
 
         if event.select.id != "setup-provider":
             return
         provider = str(event.value)
+        self._update_provider_hint(provider)
         base_url = PROVIDERS.get(provider, {}).get("base_url", "")
         if base_url:
             self.query_one("#setup-base-url", Input).value = base_url
@@ -250,6 +266,9 @@ class ProviderSetupModal(ModalScreen):
     def on_button_pressed(self, event: Button.Pressed) -> None:
         if event.button.id == "setup-exit":
             self.app.action_quit()
+            return
+        if event.button.id == "setup-openrouter-login":
+            self._login_openrouter()
             return
         if event.button.id != "setup-save":
             return
@@ -289,6 +308,52 @@ class ProviderSetupModal(ModalScreen):
             return
         self.done()
         self.dismiss()
+
+    def _login_openrouter(self) -> None:
+        import threading
+        from devx.auth.openrouter import OpenRouterOAuthError, login_openrouter
+
+        self.query_one("#setup-error", Label).update("Opening browser for OpenRouter sign-in...")
+        try:
+            self.query_one("#setup-openrouter-login", Button).disabled = True
+        except Exception:
+            pass
+
+        def worker() -> None:
+            try:
+                result = login_openrouter(
+                    open_browser=True,
+                    timeout=300.0,
+                    notify=lambda url: self.app.call_from_thread(
+                        self.query_one("#setup-error", Label).update, f"Sign-in URL: {url}"
+                    ),
+                )
+                self.app.call_from_thread(self._on_openrouter_login_success, result.api_key)
+            except (OpenRouterOAuthError, Exception) as exc:
+                self.app.call_from_thread(self._on_openrouter_login_error, str(exc))
+
+        threading.Thread(target=worker, daemon=True, name="devx-openrouter-oauth-setup").start()
+
+    def _on_openrouter_login_success(self, api_key: str) -> None:
+        try:
+            self.query_one("#setup-api-key", Input).value = api_key
+            self.query_one("#setup-error", Label).update("OpenRouter sign-in complete. API key filled in.")
+        except Exception:
+            pass
+        try:
+            self.query_one("#setup-openrouter-login", Button).disabled = False
+        except Exception:
+            pass
+
+    def _on_openrouter_login_error(self, message: str) -> None:
+        try:
+            self.query_one("#setup-error", Label).update(f"OpenRouter sign-in failed: {message}")
+        except Exception:
+            pass
+        try:
+            self.query_one("#setup-openrouter-login", Button).disabled = False
+        except Exception:
+            pass
 
 
 class ProviderSelectionModal(ModalScreen):
@@ -449,7 +514,8 @@ class ProviderSelectionModal(ModalScreen):
         """Update the details panel with the provider configuration preview."""
         from devx.configuration import PROVIDERS, catalog_models
 
-        base_url = PROVIDERS.get(provider, {}).get("base_url", "") or self.settings.base_url
+        provider_info = PROVIDERS.get(provider, {})
+        base_url = provider_info.get("base_url", "") or ("" if provider_info.get("adapter") == "gemini" else self.settings.base_url)
         api_key = self.settings.api_key or ""
         if provider == "ollama":
             key_state = "not required (local model)"
@@ -458,12 +524,18 @@ class ProviderSelectionModal(ModalScreen):
         else:
             key_state = "missing - set it with /provider setup"
         model_count = len(self._model_options(catalog_models(provider)))
-        self._details_widget().update(
+        details = (
             f"Provider: {provider}\n"
             f"Base URL: {base_url}\n"
             f"API key: {key_state}\n"
             f"Coding models available: {model_count}"
         )
+        if provider == "baseten":
+            details += (
+                "\nDedicated deployment: "
+                "https://model-{id}.api.baseten.co/environments/production/sync/v1"
+            )
+        self._details_widget().update(details)
 
     # ── events ───────────────────────────────────────────────────────────────
 
@@ -516,7 +588,8 @@ class ProviderSelectionModal(ModalScreen):
             self.app.notify("Select a model first.", severity="warning")
             return
 
-        base_url = PROVIDERS.get(provider, {}).get("base_url", "") or self.settings.base_url
+        provider_info = PROVIDERS.get(provider, {})
+        base_url = provider_info.get("base_url", "") or ("" if provider_info.get("adapter") == "gemini" else self.settings.base_url)
         api_key = self.settings.api_key or ""
         if api_key == "sk-placeholder":
             # Never persist the placeholder - keep the stored key untouched.
@@ -549,7 +622,8 @@ class ProviderSelectionModal(ModalScreen):
             self.app.notify("Please select a provider first.", severity="warning")
             return
 
-        base_url = PROVIDERS.get(provider, {}).get("base_url", "") or self.settings.base_url
+        provider_info = PROVIDERS.get(provider, {})
+        base_url = provider_info.get("base_url", "") or ("" if provider_info.get("adapter") == "gemini" else self.settings.base_url)
         api_key = self.settings.api_key or ""
         if api_key == "sk-placeholder":
             api_key = ""

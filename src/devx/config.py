@@ -109,7 +109,7 @@ class Settings(BaseModel):
     base_url: str = Field(default="http://localhost:4000/v1", description="OpenAI-compatible API endpoint")
     api_key: str = Field(default="sk-placeholder", description="API key for the LLM provider")
     model: str = Field(default="gpt-4o", description="Model name to use")
-    provider: str = Field(default="openai", description="Provider: openai, anthropic, openrouter, ollama")
+    provider: str = Field(default="openai", description="Provider: openai, anthropic, gemini, openrouter, ollama, baseten")
 
     # Workspace configuration
     workspace: Path = Field(default_factory=Path.cwd, description="Workspace root directory")
@@ -120,6 +120,10 @@ class Settings(BaseModel):
     cache_db: Path = Field(
         default_factory=lambda: Path.home() / ".devx" / "cache.db",
         description="Semantic cache database path",
+    )
+    connections_json: Path = Field(
+        default_factory=lambda: Path.home() / ".devx" / "connections.json",
+        description="Saved SSH connections storage path",
     )
     approval_required: bool = Field(default=True, description="Require approval for file writes and commands")
     max_iterations: int = Field(default=8, description="Maximum agent loop iterations per run")
@@ -199,7 +203,7 @@ class Settings(BaseModel):
     )
     fallback_provider: str = Field(
         default="",
-        description="Fallback provider for automatic failover (e.g. openai, anthropic, openrouter, ollama)",
+        description="Fallback provider for automatic failover (e.g. openai, anthropic, gemini, openrouter, ollama, baseten)",
     )
     fallback_model: str = Field(
         default="",
@@ -487,6 +491,7 @@ class Settings(BaseModel):
             workspace=root,
             session_db=Path(get("DEVX_SESSION_DB", str(Path.home() / ".devx" / "sessions.db"), "DEV_SESSION_DB")).expanduser(),
             cache_db=Path(get("DEVX_CACHE_DB", str(Path.home() / ".devx" / "cache.db"), "DEV_CACHE_DB")).expanduser(),
+            connections_json=Path(get("DEVX_CONNECTIONS_JSON", str(Path.home() / ".devx" / "connections.json"))).expanduser(),
             approval_required=approval_required,
             max_iterations=max_iterations,
             max_tool_calls=max_tool_calls,

@@ -9,8 +9,19 @@ HELP_TOPICS = {
     "setup": (
         "SETUP\n"
         "/setup or /configure  Open provider, API key, base URL, and coding-model setup.\n"
+        "/auth login openrouter Sign in to OpenRouter with OAuth PKCE.\n"
+        "/auth status           Show active provider and auth status.\n"
+        "/auth logout openrouter Remove stored OpenRouter API key.\n"
         "/config reset          Reset provider, model, and credentials back to defaults.\n"
         "/api-key set           Change only the masked API key."
+    ),
+    "auth": (
+        "AUTH\n"
+        "/auth login openrouter  Sign in to OpenRouter via browser OAuth PKCE.\n"
+        "/login [openrouter]     Alias for /auth login.\n"
+        "/auth status            Show active provider and masked key status.\n"
+        "/auth logout openrouter Remove stored OpenRouter API key.\n"
+        "CLI: devx auth login openrouter [--no-browser] [--timeout SEC]"
     ),
     "provider": (
         "PROVIDER\n"
@@ -71,8 +82,8 @@ QUICK_START_HELP = (
     "First run: /setup    Change settings later: /setup\n"
     "\n"
     "COMMANDS\n"
-    "/help [topic]         Show help or: setup, provider, model, session, mode, shortcuts.\n"
-    "/setup                 Configure provider and coding model.\n"
+    "/help [topic]         Show help or: setup, auth, provider, model, session, mode, shortcuts.\n"
+    "/setup                 Configure provider and coding model.\n/auth login openrouter Sign in to OpenRouter with OAuth PKCE.\n"
     "/provider              List or select a provider.\n"
     "/model                 Select a curated coding model.\n"
     "/session               List or switch saved sessions.\n"

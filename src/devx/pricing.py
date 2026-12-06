@@ -51,6 +51,14 @@ PRICING: dict[str, ModelPrice] = {
     "gemini-2.5-pro": ModelPrice(1.25, 10.00),
     "mistral-large": ModelPrice(2.00, 6.00),
     "deepseek-chat": ModelPrice(0.27, 1.10),
+    # Baseten Model APIs (USD per 1M tokens; cached-input rates not modeled).
+    "glm-5.3-flash": ModelPrice(0.15, 0.50),
+    "glm-5.3": ModelPrice(1.40, 4.40),
+    "glm-5.4": ModelPrice(1.40, 4.40),
+    "deepseek-v4.1-flash": ModelPrice(0.30, 1.20),
+    "kimi-k3.1-pro": ModelPrice(2.00, 10.00),
+    "kimi-k3": ModelPrice(3.00, 15.00),
+    "gpt-oss-120b": ModelPrice(0.10, 0.50),
 }
 
 # Markers that identify a free (zero-cost) identifier, e.g. OpenRouter's

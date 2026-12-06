@@ -323,7 +323,64 @@ class AnthropicProvider(ModelProvider):
         )
 
 
+class GeminiProvider(ModelProvider):
+    @property
+    def name(self) -> str:
+        return "gemini"
 
+    @property
+    def supports_azure(self) -> bool:
+        return False
+
+    def validate_settings(self, settings: Settings) -> None:
+        if not settings.api_key or settings.api_key == "sk-placeholder":
+            raise ModelConfigurationError("Gemini provider requires a valid API key")
+
+    def create_model(self, settings: Settings) -> Any:
+        try:
+            from langchain_google_genai import ChatGoogleGenerativeAI
+        except ImportError as exc:
+            raise ModelConfigurationError(
+                "Gemini provider requires 'langchain-google-genai'. "
+                "Install it with: pip install 'devx-coding-agent[google]'"
+            ) from exc
+        kwargs: dict[str, Any] = {
+            "model": settings.model,
+            "temperature": 0.1,
+            "max_retries": 2,
+        }
+        if settings.api_key and settings.api_key != "sk-placeholder":
+            kwargs["api_key"] = SecretStr(settings.api_key)
+        return ChatGoogleGenerativeAI(**kwargs)
+
+
+class BasetenProvider(ModelProvider):
+    @property
+    def name(self) -> str:
+        return "baseten"
+
+    @property
+    def supports_azure(self) -> bool:
+        return False
+
+    def validate_settings(self, settings: Settings) -> None:
+        if not settings.api_key or settings.api_key == "sk-placeholder":
+            raise ModelConfigurationError("Baseten provider requires a valid API key")
+        if not settings.base_url:
+            raise ModelConfigurationError("Baseten provider requires a base URL")
+
+    def create_model(self, settings: Settings) -> Any:
+        from langchain_openai import ChatOpenAI
+
+        kwargs: dict[str, Any] = {
+            "model": settings.model,
+            "base_url": settings.base_url,
+            "temperature": 0.1,
+            "max_retries": 2,
+        }
+        if settings.api_key and settings.api_key != "sk-placeholder":
+            kwargs["api_key"] = SecretStr(settings.api_key)
+        return ChatOpenAI(**kwargs)
 
 
 # Registry
@@ -332,6 +389,9 @@ _PROVIDERS: dict[str, ModelProvider] = {
     "openrouter": OpenRouterProvider(),
     "ollama": OllamaProvider(),
     "anthropic": AnthropicProvider(),
+    "gemini": GeminiProvider(),
+    "google": GeminiProvider(),
+    "baseten": BasetenProvider(),
 }
 
 

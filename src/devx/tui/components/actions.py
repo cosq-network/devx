@@ -297,6 +297,75 @@ class ActionHandlers:
                 self.app._write(str(exc))
         self.app.push_screen(SecretInputModal(save_key))
 
+    def login_provider(self, provider: str = "openrouter") -> None:
+        """Run provider OAuth sign-in (currently OpenRouter PKCE)."""
+        import threading
+        from devx.auth.openrouter import OpenRouterOAuthError, login_openrouter
+        from devx.configuration import ConfigurationError, UserConfig, mask_secret
+
+        name = (provider or "openrouter").strip().lower()
+        if name != "openrouter":
+            self.app._write("Only 'openrouter' OAuth login is supported right now. Use /api-key set for other providers.")
+            return
+
+        self.app._write("Starting OpenRouter sign-in... a browser window should open.")
+        self.app._write("If the browser does not open, use CLI: devx auth login openrouter --no-browser")
+
+        def worker() -> None:
+            try:
+                result = login_openrouter(
+                    open_browser=True,
+                    timeout=300.0,
+                    notify=lambda url: self.app.call_from_thread(
+                        self.app._write, f"OpenRouter sign-in URL: {url}"
+                    ),
+                )
+                UserConfig().set_provider("openrouter")
+                UserConfig().set_api_key(result.api_key)
+                self.app.call_from_thread(
+                    self.app._write,
+                    f"OpenRouter sign-in complete. API key saved ({mask_secret(result.api_key)}). Provider set to openrouter.",
+                )
+                self.app.call_from_thread(self.app.update_model_status)
+            except (OpenRouterOAuthError, ConfigurationError, Exception) as exc:
+                self.app.call_from_thread(self.app._write, f"OpenRouter sign-in failed: {exc}")
+
+        threading.Thread(target=worker, daemon=True, name="devx-openrouter-oauth").start()
+
+    def auth_status(self) -> None:
+        from devx.config import Settings
+        from devx.configuration import mask_secret
+
+        settings = Settings.load()
+        provider = (settings.provider or "").lower().strip()
+        key_configured = bool(settings.api_key and settings.api_key != "sk-placeholder")
+        self.app._write(f"Active provider: {provider or '<none>'}")
+        self.app._write(f"Active model: {settings.model}")
+        self.app._write(f"API key: {mask_secret(settings.api_key)}")
+        if provider == "openrouter":
+            self.app._write(f"OpenRouter OAuth: {'configured' if key_configured else 'not configured'}")
+        else:
+            self.app._write("OpenRouter OAuth: not active (use /auth login openrouter)")
+
+    def auth_logout(self, provider: str = "openrouter") -> None:
+        from devx.config import Settings
+        from devx.configuration import UserConfig
+
+        name = (provider or "openrouter").strip().lower()
+        if name != "openrouter":
+            self.app._write("Only 'openrouter' logout is supported right now.")
+            return
+        settings = Settings.load()
+        if settings.provider.lower().strip() != "openrouter":
+            self.app._write("Active provider is not openrouter; no OpenRouter credentials removed.")
+            return
+        if not settings.api_key or settings.api_key == "sk-placeholder":
+            self.app._write("No OpenRouter API key configured.")
+            return
+        UserConfig().reset(("DEVX_API_KEY", "DEV_API_KEY"))
+        self.app._write("Removed OpenRouter API key from user config.")
+        self.app.update_model_status()
+
     def set_agent(self, requested: str) -> None:
         requested = requested.strip() or "supervisor"
         if requested not in {"supervisor", "planner", "coder", "tester"}:
@@ -454,3 +523,100 @@ class ActionHandlers:
                 self.app._write("No impacted test files detected for recent changes.")
             else:
                 self.app._write(f"Impacted test files ({len(impacted)}):\n" + "\n".join(f"- {t}" for t in impacted))
+
+    def sync_files(self, action: str = "diff") -> None:
+        from pathlib import Path
+        from devx.harness.dual_context import DualWorkspaceBackend
+        from devx.harness.local_backend import LocalWorkspaceBackend
+        from devx.harness.sync import DualContextSyncEngine
+
+        remote_backend = getattr(self.app, "_remote_backend", None)
+        if remote_backend is None:
+            self.app._write("Please connect to a remote SSH workspace first using /remote connect or Ctrl+S.")
+            return
+
+        local_backend = LocalWorkspaceBackend(getattr(self.app, "_workspace", Path.cwd()))
+        dual = DualWorkspaceBackend(local_backend, remote_backend)
+        engine = DualContextSyncEngine(dual)
+
+        clean_act = action.strip().lower() or "diff"
+        if clean_act in {"diff", ""}:
+            from devx.tui.components.ssh_modal import SyncModal
+            self.app.push_screen(SyncModal(self.app))
+        elif clean_act.startswith("push"):
+            target_path = clean_act.partition(" ")[2].strip()
+            if target_path:
+                ok = engine.push_file(target_path)
+                self.app._write(f"Push {target_path}: {'Success' if ok else 'Failed'}")
+            else:
+                diffs = engine.diff_all()
+                res = engine.sync_batch([p for p, _ in diffs], direction="push")
+                self.app._write(f"Pushed {sum(1 for v in res.values() if v)} of {len(res)} changed files to remote.")
+        elif clean_act.startswith("pull"):
+            target_path = clean_act.partition(" ")[2].strip()
+            if target_path:
+                ok = engine.pull_file(target_path)
+                self.app._write(f"Pull {target_path}: {'Success' if ok else 'Failed'}")
+            else:
+                diffs = engine.diff_all()
+                res = engine.sync_batch([p for p, _ in diffs], direction="pull")
+                self.app._write(f"Pulled {sum(1 for v in res.values() if v)} of {len(res)} changed files from remote.")
+
+    def list_remote_sessions(self) -> None:
+        from devx.harness.remote_client import RemoteSessionClient
+
+        remote_backend = getattr(self.app, "_remote_backend", None)
+        if remote_backend is None:
+            self.app._write("Please connect to a remote SSH workspace first.")
+            return
+
+        client = RemoteSessionClient(remote_backend)
+        sessions = client.list_sessions()
+        if not sessions:
+            self.app._write("No active or saved sessions found on remote host.")
+            return
+
+        lines = ["Remote VPS Sessions:"]
+        for s in sessions:
+            badge = "🟢 RUNNING" if s.is_active else f"⚪ {s.status.upper()}"
+            lines.append(f"  • [{badge}] {s.session_id[:8]} - {s.task[:40]} (step {s.current_step})")
+        self.app._write("\n".join(lines))
+
+    def attach_remote_session(self, session_id: str) -> None:
+        from devx.harness.remote_client import InvalidRemoteSessionId, RemoteSessionClient
+
+        remote_backend = getattr(self.app, "_remote_backend", None)
+        if remote_backend is None:
+            self.app._write("Please connect to a remote SSH workspace first.")
+            return
+
+        client = RemoteSessionClient(remote_backend)
+        try:
+            session = client.get_session(session_id)
+            if not session:
+                self.app._write(f"Remote session not found: {session_id}")
+                return
+            events = client.get_events(session_id)
+        except InvalidRemoteSessionId as exc:
+            self.app._write(f"Invalid remote session id: {exc}")
+            return
+        except Exception as exc:
+            self.app._write(f"Could not attach to remote session: {exc}")
+            return
+        self.app._write(f"Attached to remote session {session_id[:8]} ({session.status}). Past events: {len(events)}")
+        for ev in events[-10:]:
+            self.app._write(f"  [remote {ev.get('type')}]: {ev.get('data')}")
+
+    def launch_remote_session(self, prompt: str) -> None:
+        from devx.harness.remote_runner import launch_remote_session
+
+        remote_backend = getattr(self.app, "_remote_backend", None)
+        if remote_backend is None:
+            self.app._write("Please connect to a remote SSH workspace first.")
+            return
+
+        try:
+            sid, pid = launch_remote_session(remote_backend, prompt, approve_all=False)
+            self.app._write(f"🚀 Launched detached remote session on VPS!\nSession ID: {sid}\nRemote PID: {pid}\nThe session runs autonomously. Use /remote attach {sid[:8]} or /remote sessions to inspect.")
+        except Exception as exc:
+            self.app._write(f"Failed to launch remote session: {exc}")
