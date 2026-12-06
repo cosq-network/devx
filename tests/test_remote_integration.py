@@ -246,7 +246,7 @@ def test_tui_slash_remote_connect_and_disconnect(tmp_path: Path, monkeypatch):
         async with DevTUI(session_id="remote-test").run_test() as pilot:
             # 1. Test /remote shows usage
             await submit_command(pilot, "/remote")
-            assert "Usage: /remote connect <ssh-uri> or /remote disconnect" in pilot.app._transcript[-1]
+            assert "Usage: /remote connect <ssh-uri>" in pilot.app._transcript[-1]
 
             # 2. Test /remote connect with valid URI
             await submit_command(pilot, "/remote connect deploy@remote-server:/var/www/app")

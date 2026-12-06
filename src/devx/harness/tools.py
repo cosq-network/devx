@@ -4,6 +4,7 @@ import difflib
 import subprocess  # nosec B404 - commands are tokenized, shell=False, approval-gated, and policy-validated.
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from devx.harness.backend import WorkspaceBackend
 from devx.harness.changes import ChangeJournal
@@ -313,10 +314,10 @@ class WorkspaceTools:
         except OSError as exc:
             return ToolResult(False, str(exc))
 
-    def git_diff(self) -> ToolResult:
-        return self.run(["git", "diff", "--no-ext-diff", "--", "."], approved=True)
+    def git_diff(self, *, scope: str = "auto") -> ToolResult:
+        return self.run(["git", "diff", "--no-ext-diff", "--", "."], approved=True, scope=scope)
 
-    def run(self, command: list[str] | str, *, approved: bool = False) -> ToolResult:
+    def run(self, command: list[str] | str, *, approved: bool = False, scope: str = "auto") -> ToolResult:
         try:
             # Validate the command first so dangerous commands still raise a
             # policy error, while preserving the historical ToolResult-based
@@ -324,12 +325,14 @@ class WorkspaceTools:
             args = self.policy.command(command, approved=True, remote=self.backend.is_remote)
             if self.policy.requires_approval("shell", " ".join(args)) and not approved:
                 return ToolResult(False, "Command requires explicit approval")
-            backend_res = self.backend.run_command(
-                args,
-                timeout=self.timeout,
-                cancellation=self.cancellation,
-                max_bytes=self.max_bytes,
-            )
+            kwargs: dict[str, Any] = {
+                "timeout": self.timeout,
+                "cancellation": self.cancellation,
+                "max_bytes": self.max_bytes,
+            }
+            if hasattr(self.backend, "resolve_backend"):
+                kwargs["scope"] = scope
+            backend_res = self.backend.run_command(args, **kwargs)
             return ToolResult(backend_res.ok, backend_res.output, backend_res.exit_code)
         except (OSError, subprocess.TimeoutExpired) as exc:
             return ToolResult(False, str(exc))
