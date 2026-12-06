@@ -12,7 +12,10 @@ PROVIDERS: dict[str, dict[str, str]] = {
     "openai": {"adapter": "openai", "base_url": "https://api.openai.com/v1"},
     "openrouter": {"adapter": "openai", "base_url": "https://openrouter.ai/api/v1"},
     "anthropic": {"adapter": "anthropic", "base_url": "https://api.anthropic.com"},
+    "gemini": {"adapter": "gemini", "base_url": ""},
+    "google": {"adapter": "gemini", "base_url": ""},
     "ollama": {"adapter": "openai", "base_url": "http://localhost:11434/v1"},
+    "baseten": {"adapter": "openai", "base_url": "https://inference.baseten.co/v1"},
 }
 
 
@@ -52,6 +55,8 @@ MODEL_CATALOG: dict[str, tuple[ModelInfo, ...]] = {
         ModelInfo("openai/gpt-4o", tool_calling=True, coding=True),
         ModelInfo("openrouter/free", context_length=200_000, free=True, tool_calling=True, coding=True),
         ModelInfo("poolside/laguna-s-2.1:free", free=True, tool_calling=True, coding=True),
+        ModelInfo("google/gemma-4-31b-it:free", free=True, tool_calling=True, coding=True),
+        ModelInfo("google/gemma-4-26b-a4b-it:free", free=True, tool_calling=True, coding=True),
         ModelInfo("qwen/qwen-2.5-coder-32b-instruct", tool_calling=True, coding=True),
     ),
     "anthropic": (
@@ -59,10 +64,37 @@ MODEL_CATALOG: dict[str, tuple[ModelInfo, ...]] = {
         ModelInfo("claude-3-7-sonnet-latest", tool_calling=True, coding=True),
         ModelInfo("claude-sonnet-4-20250514", tool_calling=True, coding=True),
     ),
+    "gemini": (
+        ModelInfo("gemini-4-carbon", tool_calling=True, coding=True),
+        ModelInfo("gemini-4-neon", tool_calling=True, coding=True),
+        ModelInfo("gemini-4-hydrogen", tool_calling=True, coding=True),
+        ModelInfo("gemini-3.8-flash", tool_calling=True, coding=True),
+        ModelInfo("gemini-3.6-flash", tool_calling=True, coding=True),
+        ModelInfo("gemini-3.1-pro-preview", tool_calling=True, coding=True),
+        ModelInfo("gemini-3-flash-preview", tool_calling=True, coding=True),
+    ),
+    "google": (
+        ModelInfo("gemini-4-carbon", tool_calling=True, coding=True),
+        ModelInfo("gemini-4-neon", tool_calling=True, coding=True),
+        ModelInfo("gemini-4-hydrogen", tool_calling=True, coding=True),
+        ModelInfo("gemini-3.8-flash", tool_calling=True, coding=True),
+        ModelInfo("gemini-3.6-flash", tool_calling=True, coding=True),
+        ModelInfo("gemini-3.1-pro-preview", tool_calling=True, coding=True),
+        ModelInfo("gemini-3-flash-preview", tool_calling=True, coding=True),
+    ),
     "ollama": (
         ModelInfo("qwen2.5-coder:7b", tool_calling=True, coding=True),
         ModelInfo("qwen2.5-coder:14b", tool_calling=True, coding=True),
         ModelInfo("llama3.1:8b", tool_calling=True, coding=True),
+    ),
+    "baseten": (
+        ModelInfo("zai-org/GLM-5.3", tool_calling=True, coding=True),
+        ModelInfo("zai-org/GLM-5.3-Flash", tool_calling=True, coding=True),
+        ModelInfo("zai-org/GLM-5.4", tool_calling=True, coding=True),
+        ModelInfo("deepseek-ai/DeepSeek-V4.1-Flash", tool_calling=True, coding=True),
+        ModelInfo("deepseek-ai/DeepSeek-V4.1-Flash-Fast", tool_calling=True, coding=True),
+        ModelInfo("moonshotai/Kimi-K3.1-Pro", tool_calling=True, coding=True),
+        ModelInfo("openai/gpt-oss-120b", tool_calling=True, coding=True),
     ),
 }
 

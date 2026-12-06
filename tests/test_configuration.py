@@ -91,6 +91,20 @@ def test_openrouter_free_model_in_catalog():
     assert openrouter_free.context_length == 200_000
     assert openrouter_free.agent_ready is True
 
+    gemma_31b = next((m for m in models if m.identifier == "google/gemma-4-31b-it:free"), None)
+    assert gemma_31b is not None
+    assert gemma_31b.free is True
+    assert gemma_31b.tool_calling is True
+    assert gemma_31b.coding is True
+    assert gemma_31b.agent_ready is True
+
+    gemma_26b = next((m for m in models if m.identifier == "google/gemma-4-26b-a4b-it:free"), None)
+    assert gemma_26b is not None
+    assert gemma_26b.free is True
+    assert gemma_26b.tool_calling is True
+    assert gemma_26b.coding is True
+    assert gemma_26b.agent_ready is True
+
 
 def test_list_models_sorts_and_identifies_free_and_tool_models(monkeypatch):
     class Response:
@@ -144,4 +158,28 @@ def test_apply_init_resets_base_url_when_empty(tmp_path: Path):
     assert "DEVX_PROVIDER=anthropic" in saved
     assert "DEVX_MODEL=claude-sonnet-4-20250514" in saved
     assert "DEVX_BASE_URL=https://api.anthropic.com" in saved
+
+
+def test_baseten_provider_catalog_and_init(tmp_path: Path):
+    from devx.configuration import PROVIDERS, apply_init
+
+    assert "baseten" in PROVIDERS
+    assert PROVIDERS["baseten"]["base_url"] == "https://inference.baseten.co/v1"
+    assert PROVIDERS["baseten"]["adapter"] == "openai"
+
+    models = catalog_models("baseten")
+    assert models
+    assert any(m.identifier == "zai-org/GLM-5.3" for m in models)
+    assert all(m.agent_ready for m in models)
+
+    config = UserConfig(tmp_path / "config.env")
+    config.set_provider("baseten")
+    env = config.path.read_text(encoding="utf-8")
+    assert "DEVX_PROVIDER=baseten" in env
+    assert "DEVX_BASE_URL=https://inference.baseten.co/v1" in env
+
+    result = apply_init(tmp_path / "ws", provider="baseten", model="zai-org/GLM-5.3", api_key="k")
+    assert result["provider"] == "baseten"
+    assert result["model"] == "zai-org/GLM-5.3"
+    assert result["base_url"] == "https://inference.baseten.co/v1"
 

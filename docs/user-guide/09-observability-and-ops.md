@@ -139,7 +139,7 @@ Example Markdown receipt:
 ```
 
 ### Free Model Zero-Rating
-Models with the `:free` tag (such as `openrouter/free` or `poolside/laguna-s-2.1:free`) and local Ollama models (`qwen2.5-coder`, `llama3.1:8b`) are recognized by `devx.pricing` and explicitly zero-rated in cost receipts.
+Models with the `:free` tag (such as `openrouter/free`, `poolside/laguna-s-2.1:free`, `google/gemma-4-31b-it:free`, or `google/gemma-4-26b-a4b-it:free`) and local Ollama models (`qwen2.5-coder`, `llama3.1:8b`) are recognized by `devx.pricing` and explicitly zero-rated in cost receipts.
 
 ---
 

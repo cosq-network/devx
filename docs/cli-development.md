@@ -372,8 +372,10 @@ limits are configured in `.devx/config.json`. Keep provider credentials in
 `.env` or `~/.devx/config.env`; project JSON is for non-secret behavior. See
 [Extensibility](extensibility.md) for examples and safety rules.
 
-The recommended acceptance profile is `poolside/laguna-s-2.1:free`. Replace
-the model with another OpenRouter model when testing compatibility.
+The recommended acceptance profile is `poolside/laguna-s-2.1:free`. You can also
+try the curated free Gemma 4 options on OpenRouter, for example
+`google/gemma-4-31b-it:free` or `google/gemma-4-26b-a4b-it:free`. Replace the
+model with another OpenRouter model when testing compatibility.
 
 ## Verify the installation
 
