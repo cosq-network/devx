@@ -74,6 +74,9 @@ Slash commands provide instant control over configuration, sessions, models, and
 | Command | Description |
 |---|---|
 | `/setup` or `/configure` | Open the interactive provider, model, API key, and base URL setup modal |
+| `/auth login openrouter` | Sign in to OpenRouter via OAuth PKCE (browser flow) |
+| `/auth status` | Show active provider and masked auth status |
+| `/auth logout openrouter` | Remove stored OpenRouter API key |
 | `/config show` | Print active configuration settings with the API key safely masked |
 | `/config reset` | Reset provider, model, and credentials back to built-in defaults |
 | `/api-key set` | Open a masked modal dialogue to update only the provider API key |
@@ -82,7 +85,7 @@ Slash commands provide instant control over configuration, sessions, models, and
 
 | Command | Description |
 |---|---|
-| `/provider` | List all supported providers (`openai`, `openrouter`, `anthropic`, `google`, `azure`, `ollama`) |
+| `/provider` | List all supported providers (`openai`, `openrouter`, `anthropic`, `gemini`, `google`, `azure`, `ollama`, `baseten`) |
 | `/provider <number>` | Select a provider by list index |
 | `/provider use <name>` | Select a provider directly by name (e.g. `/provider use anthropic`) |
 | `/model` | Show curated, agent-ready coding models for the active provider |

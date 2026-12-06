@@ -72,7 +72,7 @@ For the positioning statement, target users, and the core/team feature split, se
 | **Knowledge graph memory** | Optional SQLite node/edge store that persists approval decisions and task history for cross-session context |
 | **Team layer (prototype)** | Local-first `devx team` manifest, membership registry, and shared-session usage counters (see [docs/team-layer.md](docs/team-layer.md)) |
 | **Cancellation** | Cancel active TUI runs and terminate active project commands safely |
-| **Multi-provider support** | OpenAI, Anthropic, Google, Azure, OpenRouter, LiteLLM, Ollama, or any OpenAI-compatible endpoint |
+| **Multi-provider support** | OpenAI, Anthropic, Google, Azure, Baseten, OpenRouter, LiteLLM, Ollama, or any OpenAI-compatible endpoint |
 | **Local token optimization** | Optional ONNX INT8 embeddings for semantic cache and context compression (zero API calls) |
 | **LangSmith tracing** | Optional tracing integration for debugging agent runs |
 | **Cross-platform** | Windows, macOS, Linux support with CI/CD |
@@ -189,7 +189,7 @@ pip install -e ".[all]"
 | `ssh` | paramiko | Remote SSH/SFTP workspace support |
 | `openai` | langchain-openai | OpenAI provider |
 | `anthropic` | langchain-anthropic | Anthropic provider |
-| `google` | langchain-google-genai | Google provider |
+| `google` | langchain-google-genai | Gemini/Google provider |
 | `azure` | langchain-openai | Azure OpenAI provider |
 | `embeddings` | numpy, onnxruntime, transformers, sentence-transformers | Local ONNX embeddings |
 | `tracing` | langsmith | LangSmith tracing |
@@ -276,7 +276,7 @@ Both `DEVX_*` and legacy `DEV_*` variable names are supported, with `DEVX_*` tak
 | `DEVX_BASE_URL` | `http://localhost:4000/v1` | OpenAI-compatible API endpoint |
 | `DEVX_API_KEY` | `sk-placeholder` | API key for the LLM provider |
 | `DEVX_MODEL` | `gpt-4o` | Model name to use |
-| `DEVX_PROVIDER` | `openai` | Provider: `openai`, `anthropic`, `google`, `azure` |
+| `DEVX_PROVIDER` | `openai` | Provider: `openai`, `anthropic`, `gemini` (alias `google`), `openrouter`, `ollama`, `baseten` |
 | `DEVX_WORKSPACE` | `cwd` (current working directory) | Workspace root directory |
 | `DEVX_REMOTE_SSH` | `""` | Remote workspace SSH target (`user@host:/path` or `ssh://...`) |
 | `DEVX_SSH_KEY` | `""` | Path to private SSH key for remote authentication |
@@ -402,16 +402,37 @@ devx init
 
 # Scripted non-interactive onboarding
 devx init --provider openai --model gpt-4o --api-key "$API_KEY" --non-interactive
+
+# Baseten (Model APIs)
+devx init --provider baseten --model zai-org/GLM-5.3 --api-key "$BASETEN_API_KEY" --non-interactive
 ```
 
 | Option | Description |
 |---|---|
-| `-p, --provider` | Provider: `openai`, `anthropic`, `google`, `azure`, `ollama`, `openrouter` |
+| `-p, --provider` | Provider: `openai`, `anthropic`, `gemini`, `google`, `azure`, `baseten`, `ollama`, `openrouter` |
 | `-m, --model` | Target model identifier |
 | `-k, --api-key` | Provider API key |
 | `-u, --base-url` | Custom base URL endpoint |
 | `-e, --embeddings` | Enable local ONNX embeddings for semantic search |
 | `-y, --non-interactive` | Skip prompts and use defaults |
+
+### `devx auth`
+
+Authenticate with supported providers. OpenRouter uses OAuth PKCE and stores the returned API key in the normal devx config.
+
+```bash
+# Browser sign-in (opens OpenRouter and captures loopback callback)
+devx auth login openrouter
+
+# Headless/manual fallback
+devx auth login openrouter --no-browser
+
+# Check auth status
+devx auth status
+
+# Remove stored OpenRouter API key
+devx auth logout openrouter
+```
 
 ### `devx ask`
 
@@ -721,9 +742,10 @@ Launch the TUI with `devx tui`.
 |---|---|
 | **OpenAI** | `DEVX_PROVIDER=openai`, `DEVX_BASE_URL=https://api.openai.com/v1` |
 | **Anthropic** | `DEVX_PROVIDER=anthropic`, `DEVX_BASE_URL=https://api.anthropic.com` |
-| **Google** | `DEVX_PROVIDER=google` |
+| **Gemini (Google)** | `DEVX_PROVIDER=gemini` (or `google`), `DEVX_API_KEY=<key>`, `DEVX_MODEL=gemini-4-carbon` (also supports Gemini 3.x/4 models such as `gemini-4-neon`, `gemini-4-hydrogen`, `gemini-3.8-flash`, `gemini-3.6-flash`, `gemini-3.1-pro-preview`, `gemini-3-flash-preview`) |
 | **Azure OpenAI** | `DEVX_PROVIDER=azure`, `DEVX_BASE_URL=https://<resource>.openai.azure.com` |
-| **OpenRouter** | `DEVX_PROVIDER=openrouter`, `DEVX_BASE_URL=https://openrouter.ai/api/v1` (supports curated models & `openrouter/free`) |
+| **Baseten** | `DEVX_PROVIDER=baseten`, `DEVX_BASE_URL=https://inference.baseten.co/v1`, `DEVX_API_KEY=<key>`, `DEVX_MODEL=zai-org/GLM-5.3`. For dedicated deployments, set `DEVX_BASE_URL=https://model-{id}.api.baseten.co/environments/production/sync/v1`. |
+| **OpenRouter** | `DEVX_PROVIDER=openrouter`, `DEVX_BASE_URL=https://openrouter.ai/api/v1` (supports curated models & `openrouter/free`). Sign in with `devx auth login openrouter` (OAuth PKCE, browser or `--no-browser` manual fallback). |
 | **LiteLLM** | `DEVX_PROVIDER=openai`, `DEVX_BASE_URL=http://localhost:4000/v1` |
 | **Ollama** | `DEVX_PROVIDER=openai`, `DEVX_BASE_URL=http://localhost:11434/v1` |
 | **vLLM / any compatible** | `DEVX_PROVIDER=openai`, `DEVX_BASE_URL=<your-endpoint>` |

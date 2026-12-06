@@ -39,7 +39,7 @@ journaled recovery.
 │           Model Abstraction & Resilience Layer               │
 │  ┌──────────────────────────────────────────────────────┐  │
 │  │  ChatOpenAI Adapter + Circuit Breaker + Retry Policy │  │
-│  │  → OpenAI / Anthropic / Google / Azure / OpenRouter  │  │
+│  │  → OpenAI / Anthropic / Google / Azure / Baseten / OpenRouter │  │
 │  └──────────────────────────────────────────────────────┘  │
 ├─────────────────────────────────────────────────────────────┤
 │            Observability & Recovery Subsystem               │

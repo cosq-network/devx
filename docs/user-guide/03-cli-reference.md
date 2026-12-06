@@ -122,7 +122,24 @@ devx init --global-only --provider openai --model gpt-4o --api-key "$OPENAI_API_
 
 ---
 
-## 4. `devx tui`
+## 4. `devx auth`
+
+Authenticate with supported providers.
+
+```bash
+devx auth login openrouter [--no-browser] [--timeout SEC]
+devx auth status
+devx auth logout openrouter
+```
+
+- `login openrouter`: Runs OAuth PKCE in browser, captures loopback callback, exchanges code for API key, and saves it to devx config.
+- `--no-browser`: Prints the sign-in URL and allows manual callback URL/code paste (headless fallback).
+- `status`: Shows active provider/model and masked key status.
+- `logout openrouter`: Removes the stored OpenRouter API key when OpenRouter is the active provider.
+
+---
+
+## 5. `devx tui`
 
 Explicitly launch the interactive terminal user interface.
 
@@ -135,7 +152,7 @@ devx tui [--session <id>]
 
 ---
 
-## 5. `devx session` / `devx sessions`
+## 6. `devx session` / `devx sessions`
 
 Manage sessions, event logs, and the Dead Letter Queue (DLQ).
 
@@ -180,7 +197,7 @@ devx session dlq-remove <ENTRY_ID>
 
 ---
 
-## 6. `devx changes`
+## 7. `devx changes`
 
 Inspect and govern file changes stored in the SQLite change journal.
 
@@ -215,7 +232,7 @@ devx changes undo
 
 ---
 
-## 7. `devx verify`
+## 8. `devx verify`
 
 Detect workspace drift by checking current file hashes against the change journal.
 
@@ -235,7 +252,7 @@ devx verify [OPTIONS]
 
 ---
 
-## 8. `devx scan-secrets`
+## 9. `devx scan-secrets`
 
 Scan files for leaked credentials, tokens, and private keys.
 
@@ -252,7 +269,7 @@ Scans for OpenAI keys (`sk-...`), GitHub tokens (`ghp_...`), AWS access keys (`A
 
 ---
 
-## 9. `devx report`
+## 10. `devx report`
 
 Generate a consolidated PR-ready Markdown or JSON summary of a session or run.
 
@@ -277,7 +294,7 @@ devx report IDENTIFIER [OPTIONS]
 
 ---
 
-## 10. `devx usage`
+## 11. `devx usage`
 
 Analyze token spend and USD pricing across sessions and individual runs.
 
@@ -293,7 +310,7 @@ devx usage [OPTIONS]
 
 ---
 
-## 11. `devx audit`
+## 12. `devx audit`
 
 Export a tamper-evident audit stream of all agent operations.
 
@@ -309,7 +326,7 @@ devx audit [OPTIONS]
 
 ---
 
-## 12. `devx doctor`
+## 13. `devx doctor`
 
 Run comprehensive diagnostic checks on configuration, database integrity, and remote environments.
 
@@ -326,7 +343,7 @@ devx doctor [OPTIONS]
 
 ---
 
-## 13. `devx health`
+## 14. `devx health`
 
 Verify component health, database connectivity, and provider latencies.
 
@@ -340,7 +357,7 @@ devx health [OPTIONS]
 
 ---
 
-## 14. `devx index`
+## 15. `devx index`
 
 Index codebase using local ONNX embeddings for semantic search.
 
@@ -354,7 +371,7 @@ devx index [OPTIONS]
 
 ---
 
-## 15. `devx metrics`
+## 16. `devx metrics`
 
 Export operational metrics for monitoring and alerting.
 
@@ -370,7 +387,7 @@ Exports counters for total agent runs, tool calls, failure counts, and Prometheu
 
 ---
 
-## 16. `devx lab`
+## 17. `devx lab`
 
 Manage disposable, isolated Docker workspaces for safe agent execution.
 
@@ -384,7 +401,7 @@ devx lab down <CONTAINER_NAME>
 
 ---
 
-## 17. `devx team`
+## 18. `devx team`
 
 Coordinate shared team workspaces using a local or network-mounted manifest (`.devx/team.json`).
 
@@ -404,7 +421,7 @@ devx team export
 
 ---
 
-## 18. `devx review`
+## 19. `devx review`
 
 Execute an automated multi-perspective code review with local static analysis pre-checks.
 
@@ -433,7 +450,7 @@ devx review --branch main --json
 
 ---
 
-## 19. `devx design`
+## 20. `devx design`
 
 Inspect repository topology, synthesize Mermaid architecture diagrams, create Architectural Decision Records (ADRs), or trace symbol call graphs.
 
@@ -464,7 +481,7 @@ devx design --explore "verify_token"
 
 ---
 
-## 20. `devx test`
+## 21. `devx test`
 
 Run intelligent test selection, test flakiness and determinism probes, or integration tests.
 

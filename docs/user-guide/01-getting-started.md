@@ -125,7 +125,7 @@ devx init
 Running `devx init` in an interactive terminal opens the full-screen centered setup wizard:
 
 1. **Select Provider**: Choose from curated options:
-   - **OpenRouter**: Access to top models, including free community models (`openrouter/free`).
+   - **OpenRouter**: Access to top models, including free community models (`openrouter/free`). You can sign in with `devx auth login openrouter` (OAuth PKCE).
    - **OpenAI**: GPT-4.1, GPT-4o, GPT-4o-mini, o3-mini.
    - **Anthropic**: Claude 3.5 Sonnet, Claude 3.7 Sonnet.
    - **Ollama**: Free local models (`llama3.1:8b`, `qwen2.5-coder`).

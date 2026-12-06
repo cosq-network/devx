@@ -66,7 +66,7 @@ cd /path/to/your/project
 devx init
 ```
 
-The full-screen TUI wizard will guide you through picking your LLM provider (OpenRouter, OpenAI, Anthropic, Google, Azure, Ollama), selecting an agent-ready coding model, entering your API key, and toggling local embeddings.
+The full-screen TUI wizard will guide you through picking your LLM provider (OpenRouter, OpenAI, Anthropic, Google, Azure, Baseten, Ollama), selecting an agent-ready coding model, entering your API key, and toggling local embeddings.
 
 *For automated CI / container setups, use non-interactive mode:*
 ```bash
