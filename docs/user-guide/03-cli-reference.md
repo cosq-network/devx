@@ -46,7 +46,7 @@ Notes:
 - Keep API keys out of tracked files; prefer `~/.devx/config.env` or environment variables.
 - Project JSON is intended for non-secret behavior (permissions, MCP, compaction, etc.). See [Extensibility](../extensibility.md).
 - Running `devx init --global-only` writes non-secret settings to `~/.devx/config.json` while still using the workspace for `.env` placement as described by the command output.
-- **Remote run artifacts (sensitivity):** Remote sessions write metadata, events, approvals, and logs under `~/.devx/remote_runs` on the remote host (for example `<session>.meta.json`, `<session>.events.jsonl`, `<session>.log`, approval files). These may contain task prompts, command targets, and command output—treat them as sensitive and restrict access accordingly.
+- **Remote run artifacts (sensitivity):** Remote sessions write metadata, events, approvals, and logs under `~/.devx/remote_runs` on the remote host (for example `<session>.meta.json`, `<session>.events.jsonl`, `<session>.log`, approval files). These may contain task prompts, command targets (including shell commands), and command output. Approval `target` fields are logged as-is by the remote daemon; avoid passing secrets in command arguments and treat these files as sensitive—restrict filesystem access accordingly.
 
 ---
 

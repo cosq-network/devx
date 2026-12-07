@@ -5,7 +5,7 @@ from unittest.mock import Mock, patch
 
 import pytest
 
-from devx.llm import ModelRateLimitError, RetryPolicy, _is_rate_limit_error, _is_retryable_error, invoke_with_retry
+from devx.llm import ModelRateLimitError, _is_rate_limit_error, _is_retryable_error, invoke_with_retry
 
 
 def test_is_rate_limit_error_detects_common_patterns():
