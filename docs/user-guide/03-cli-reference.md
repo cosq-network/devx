@@ -31,6 +31,25 @@
 
 ---
 
+## Configuration precedence (where settings come from)
+
+When `devx` loads settings (CLI/TUI), values are resolved in this order (highest wins):
+
+1. **Environment variables** (`DEVX_*`, with legacy `DEV_*` fallbacks for some keys where supported)
+2. **Workspace `.env`** file in the current workspace
+3. **User global secrets/env**: `~/.devx/config.env` (API keys and related secrets)
+4. **User global config (non-secret)**: `~/.devx/config.json`
+5. **Project config (non-secret)**: `.devx/config.json` in the workspace
+6. **Built-in defaults**
+
+Notes:
+- Keep API keys out of tracked files; prefer `~/.devx/config.env` or environment variables.
+- Project JSON is intended for non-secret behavior (permissions, MCP, compaction, etc.). See [Extensibility](../extensibility.md).
+- Running `devx init --global-only` writes non-secret settings to `~/.devx/config.json` while still using the workspace for `.env` placement as described by the command output.
+- **Remote run artifacts (sensitivity):** Remote sessions write metadata, events, approvals, and logs under `~/.devx/remote_runs` on the remote host (for example `<session>.meta.json`, `<session>.events.jsonl`, `<session>.log`, approval files). These may contain task prompts, command targets, and command output—treat them as sensitive and restrict access accordingly.
+
+---
+
 ## 1. `devx` (Default Entrypoint)
 
 Invoking `devx` (or its alias `dev`) without arguments in an interactive terminal automatically starts the full-screen Textual TUI.

@@ -317,6 +317,14 @@ class WorkspaceTools:
     def git_diff(self, *, scope: str = "auto") -> ToolResult:
         return self.run(["git", "diff", "--no-ext-diff", "--", "."], approved=True, scope=scope)
 
+    def _secret_summary_command(self, hits: list) -> str:
+        kinds = sorted({hit.kind for hit in hits})
+        detail = ", ".join(kinds)
+        return (
+            f"Potential secret(s) detected in command output: {detail}. "
+            f"Review before sharing this output."
+        )
+
     def run(self, command: list[str] | str, *, approved: bool = False, scope: str = "auto") -> ToolResult:
         try:
             # Validate the command first so dangerous commands still raise a
@@ -333,7 +341,23 @@ class WorkspaceTools:
             if hasattr(self.backend, "resolve_backend"):
                 kwargs["scope"] = scope
             backend_res = self.backend.run_command(args, **kwargs)
-            return ToolResult(backend_res.ok, backend_res.output, backend_res.exit_code)
+            text = backend_res.output
+            warning: str | None = None
+            if self.secret_scan_mode == "block":
+                hits = scan_secrets(text)
+                if hits:
+                    return ToolResult(
+                        False,
+                        f"Blocked by secret scan: {self._secret_summary_command(hits)}",
+                        backend_res.exit_code,
+                    )
+            elif self.secret_scan_mode in ("warn", "redact"):
+                hits = scan_secrets(text)
+                if hits:
+                    warning = self._secret_summary_command(hits)
+                    if self.secret_scan_mode == "redact":
+                        text = redact_secrets(text)
+            return ToolResult(backend_res.ok, text, backend_res.exit_code, warning=warning)
         except (OSError, subprocess.TimeoutExpired) as exc:
             return ToolResult(False, str(exc))
 
