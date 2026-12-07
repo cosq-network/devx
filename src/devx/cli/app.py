@@ -525,41 +525,8 @@ if typer is not None:
         else:
             print(f"workspace: {settings.workspace}\nprovider: {settings.provider}\nmodel: {settings.model}\noptional: {optional}\nstatus: ok")
 
-    @app.command()
-    def health(
-        json_output: bool = typer.Option(False, "--json"),  # type: ignore[attr-defined]
-        json_logs: bool = typer.Option(False, "--json-logs"),  # type: ignore[attr-defined]
-    ):
-        """Run health checks on all system components."""
-        settings = Settings.load()
-        settings.validate()
-        configure_logging(level=30, json_output=json_logs)  # WARNING level for health checks
-        results = run_health_checks(settings)
-        overall = get_overall_health(results)
-
-        if json_output:
-            output = {
-                "status": overall,
-                "checks": [
-                    {
-                        "component": r.component,
-                        "status": r.status,
-                        "details": r.details,
-                        "latency_ms": r.latency_ms,
-                    }
-                    for r in results
-                ],
-            }
-            print(json.dumps(output))
-        else:
-            print(f"Overall status: {overall}")
-            for r in results:
-                status_icon = {"healthy": "[ok]", "degraded": "[warn]", "unhealthy": "[err]"}.get(r.status, "?")
-                latency = f" ({r.latency_ms:.1f}ms)" if r.latency_ms else ""
-                print(f"  {status_icon} {r.component}: {r.status}{latency}")
-                if r.details:
-                    for k, v in r.details.items():
-                        print(f"      {k}: {v}")
+    from devx.cli.commands.health import register_health_command
+    register_health_command(app)
 
     @app.command()
     def tui(session: str | None = typer.Option(None)):  # type: ignore[attr-defined]
@@ -1030,40 +997,8 @@ if typer is not None:
         if any(record["status"] in {"conflict", "missing"} for record in records):
             raise typer.Exit(1)
 
-    @app.command("scan-secrets")
-    def scan_secrets(
-        target: str = typer.Argument(".", help="File or directory to scan"),  # type: ignore[attr-defined]
-        json_output: bool = typer.Option(False, "--json"),  # type: ignore[attr-defined]
-    ):
-        """Scan files for potential secrets (API keys, tokens, private keys).
-
-        Exits 1 when any potential secret is found, so the command can gate CI.
-        """
-        from devx.secrets import SecretHit, scan_file, scan_tree
-
-        path = Path(target).expanduser()
-        if path.is_dir():
-            hits: list[tuple[str, SecretHit]] = scan_tree(path)
-        elif path.is_file():
-            hits = [(path.as_posix(), hit) for hit in scan_file(path)]
-        else:
-            raise typer.BadParameter(f"Path not found: {target}")  # type: ignore[attr-defined]
-
-        if json_output:
-            print(json.dumps(
-                [
-                    {"file": rel, "kind": hit.kind, "line": hit.line, "snippet": hit.snippet}
-                    for rel, hit in hits
-                ],
-                default=str,
-            ))
-        else:
-            if not hits:
-                print("No secrets detected")
-            for rel, hit in hits:
-                print(f"{rel}:{hit.line}  {hit.kind}  {hit.snippet}")
-        if hits:
-            raise typer.Exit(1)
+    from devx.cli.commands.scan_secrets import register_scan_secrets_command
+    register_scan_secrets_command(app)
 
     @app.command()
     def report(
@@ -1532,72 +1467,8 @@ if typer is not None:
 
     app.add_typer(auth_app, name="auth")
 
-    ssh_app = typer.Typer(help="Manage saved SSH connections.")
-    app.add_typer(ssh_app, name="ssh")
-
-    @ssh_app.command(name="list")
-    def ssh_list() -> None:
-        """List all saved SSH connections."""
-        from devx.harness.ssh_connections import SavedConnectionsStore
-        conns = SavedConnectionsStore().load_all()
-        if not conns:
-            typer.echo("No saved SSH connections found in ~/.devx/connections.json.")
-            return
-        typer.echo("Saved SSH Connections:")
-        for c in conns:
-            typer.echo(f"  • {c.name} ({c.id}) -> {c.to_uri()}")
-
-    @ssh_app.command(name="add")
-    def ssh_add(
-        name: str,
-        host: str,
-        port: int = typer.Option(22, "--port", "-p"),  # type: ignore[attr-defined]
-        user: str = typer.Option("root", "--user", "-u"),  # type: ignore[attr-defined]
-        path: str = typer.Option(".", "--path"),  # type: ignore[attr-defined]
-        key: str | None = typer.Option(None, "--key", "-k"),  # type: ignore[attr-defined]
-    ) -> None:
-        """Add or update a saved SSH connection."""
-        from devx.harness.ssh_connections import SavedConnectionsStore, SavedSSHConnection
-        store = SavedConnectionsStore()
-        conn_id = name.lower().replace(" ", "-")
-        conn = SavedSSHConnection(
-            id=conn_id,
-            name=name,
-            host=host,
-            port=port,
-            username=user,
-            remote_path=path,
-            key_filename=key,
-        )
-        store.save(conn)
-        typer.echo(f"Saved connection '{name}' ({conn.to_uri()}).")
-
-    @ssh_app.command(name="remove")
-    def ssh_remove(name_or_id: str) -> None:
-        """Remove a saved SSH connection."""
-        from devx.harness.ssh_connections import SavedConnectionsStore
-        store = SavedConnectionsStore()
-        if store.delete(name_or_id):
-            typer.echo(f"Removed SSH connection '{name_or_id}'.")
-        else:
-            typer.echo(f"SSH connection '{name_or_id}' not found.")
-
-    @ssh_app.command(name="test")
-    def ssh_test(name_or_id: str) -> None:
-        """Test connectivity and measure latency to a saved SSH connection."""
-        from devx.harness.ssh_connections import SavedConnectionsStore
-        store = SavedConnectionsStore()
-        conn = store.get(name_or_id)
-        if not conn:
-            typer.echo(f"SSH connection '{name_or_id}' not found.")
-            raise typer.Exit(1)
-        typer.echo(f"Testing connection to {conn.name} ({conn.host}:{conn.port})...")
-        ok, msg, latency = store.test_connection(conn)
-        if ok:
-            typer.echo(f"PASS: {msg} (Latency: {latency} ms)")
-        else:
-            typer.echo(f"FAIL: {msg} (Latency: {latency} ms)")
-            raise typer.Exit(1)
+    from devx.cli.commands.ssh import register_ssh_commands
+    register_ssh_commands(app)
 
     remote_app = typer.Typer(help="Manage and run remote VPS sessions.")
     app.add_typer(remote_app, name="remote")
