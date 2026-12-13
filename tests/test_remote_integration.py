@@ -230,6 +230,19 @@ def test_cli_ask_passes_container_option(monkeypatch, tmp_path: Path):
 
 
 def test_tui_slash_remote_connect_and_disconnect(tmp_path: Path, monkeypatch):
+    class FakeSshBackend:
+        def __init__(self, cfg):
+            self.cfg = cfg
+            self.closed = False
+
+        def ensure_connected(self):
+            pass
+
+        def close(self):
+            self.closed = True
+
+    monkeypatch.setattr("devx.harness.ssh_backend.SshWorkspaceBackend", FakeSshBackend)
+
     settings = Settings(
         api_key="test-key",
         workspace=tmp_path,

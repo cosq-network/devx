@@ -196,23 +196,31 @@ def build_langgraph_supervisor(settings: Any, approvals: ApprovalManager, files:
     journal = ChangeJournal(settings.session_db)
     
     backend = None
-    remote_ssh = getattr(settings, "remote_ssh", "")
-    if remote_ssh:
-        from devx.harness.ssh_backend import SshWorkspaceBackend
-        from devx.harness.ssh_connections import resolve_ssh_config
+    try:
+        remote_ssh = getattr(settings, "remote_ssh", "")
+        if remote_ssh:
+            from devx.harness.ssh_backend import SshWorkspaceBackend
+            from devx.harness.ssh_connections import resolve_ssh_config
 
-        ssh_cfg = resolve_ssh_config(
-            remote_ssh,
-            key_filename=getattr(settings, "ssh_key_path", "") or None,
-            known_hosts=getattr(settings, "ssh_known_hosts", "") or None,
-            allow_unknown_host_keys=(getattr(settings, "ssh_allow_unknown_keys", False) or None),
-        )
-        backend = SshWorkspaceBackend(ssh_cfg)
+            ssh_cfg = resolve_ssh_config(
+                remote_ssh,
+                key_filename=getattr(settings, "ssh_key_path", "") or None,
+                known_hosts=getattr(settings, "ssh_known_hosts", "") or None,
+                allow_unknown_host_keys=(getattr(settings, "ssh_allow_unknown_keys", False) or None),
+            )
+            backend = SshWorkspaceBackend(ssh_cfg)
 
-    container = getattr(settings, "container", "")
-    if backend is None and container:
-        from devx.harness.container_backend import ContainerConfig, ContainerWorkspaceBackend
-        backend = ContainerWorkspaceBackend(ContainerConfig.from_uri(container))
+        container = getattr(settings, "container", "")
+        if backend is None and container:
+            from devx.harness.container_backend import ContainerConfig, ContainerWorkspaceBackend
+            backend = ContainerWorkspaceBackend(ContainerConfig.from_uri(container))
+    except Exception:
+        if backend is not None:
+            try:
+                backend.close()
+            except Exception:
+                pass
+        raise
 
     tools = WorkspaceTools(PermissionPolicy.from_settings(settings),
                            max_bytes=settings.max_file_bytes, timeout=settings.command_timeout,

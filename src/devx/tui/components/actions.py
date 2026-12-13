@@ -404,34 +404,40 @@ class ActionHandlers:
             self.app._set_running(True)
             self.app.run_worker(self.app.runner.ask(task, plan_only=True), exclusive=False)
 
-    def connect_remote(self, uri: str) -> None:
+    def connect_remote(self, target: str) -> None:
         from devx.config import Settings
-        uri = uri.strip()
-        if not uri:
+        target = target.strip()
+        if not target:
             self.app._write(
                 "Usage: /remote connect <ssh-uri-or-name> "
                 "(e.g. ssh://user@host:port/path, user@host:/path, or a saved connection name)"
             )
             return
         old_backend = getattr(self.app, "_remote_backend", None)
+        backend = None
         try:
             from devx.harness.ssh_backend import SshWorkspaceBackend
             from devx.harness.ssh_connections import resolve_ssh_config
 
             settings = Settings.load()
             cfg = resolve_ssh_config(
-                uri,
+                target,
                 key_filename=getattr(settings, "ssh_key_path", "") or None,
                 known_hosts=getattr(settings, "ssh_known_hosts", "") or None,
                 allow_unknown_host_keys=getattr(settings, "ssh_allow_unknown_keys", False) or None,
             )
             backend = SshWorkspaceBackend(cfg)
 
-            # Swap in the new backend before closing the old one so a failed
-            # connect does not leave the app with a closed backend attached.
+            # Actually establish the connection before swapping so a failed
+            # connect leaves the previous backend and state intact. The
+            # constructor only stores config; ``ensure_connected`` performs the
+            # real SSH handshake and host-key verification.
+            backend.ensure_connected()
+
+            # Swap in the verified backend before closing the old one.
             self.app._remote_backend = backend
-            self.app._remote_ssh = uri
-            object.__setattr__(settings, "remote_ssh", uri)
+            self.app._remote_ssh = target
+            object.__setattr__(settings, "remote_ssh", target)
             if old_backend is not None:
                 try:
                     old_backend.close()
@@ -443,7 +449,13 @@ class ActionHandlers:
             self.app.query_one("#status-text", Static).update(f"● remote: {cfg.host}:{cfg.remote_path}")
             self.app._write(f"Connected remote SSH workspace: {cfg.username}@{cfg.host}:{cfg.remote_path}")
         except Exception as exc:
-            # Keep the previous backend/state intact on failure.
+            # Keep the previous backend/state intact on failure; close the
+            # unverified new backend so transports don't leak.
+            if backend is not None:
+                try:
+                    backend.close()
+                except Exception:
+                    pass
             self.app._write(f"Remote connection error: {exc}")
 
     def disconnect_remote(self) -> None:

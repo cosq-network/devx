@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import time
@@ -7,7 +8,7 @@ import uuid
 from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Iterator, cast
 
 from devx.harness.ssh_backend import SshConfig, SshWorkspaceBackend
 
@@ -67,14 +68,19 @@ def resolve_ssh_config(
     key_filename: str | None = None,
     known_hosts: str | None = None,
     allow_unknown_host_keys: bool | None = None,
+    store: SavedConnectionsStore | None = None,
 ) -> SshConfig:
     """Resolve a saved connection name/ID or an SSH URI into an ``SshConfig``.
 
     Saved connections keep their own stored auth/host-key settings. Global
     fallbacks are applied only for fields the saved connection left unset.
     URI targets receive the provided fallbacks (typically global settings).
+
+    Pass a pre-opened ``store`` to avoid re-reading the connections file on
+    every call.
     """
-    saved = SavedConnectionsStore().get(target)
+    store = store or SavedConnectionsStore()
+    saved = store.get(target)
     if saved is not None:
         cfg = saved.to_ssh_config()
         if key_filename and not cfg.key_filename:
@@ -93,6 +99,48 @@ def resolve_ssh_config(
     if allow_unknown_host_keys:
         cfg = replace(cfg, allow_unknown_host_keys=True)
     return cfg
+
+
+@contextlib.contextmanager
+def _file_lock(path: Path) -> Iterator[None]:
+    """Best-effort cross-platform file lock to guard concurrent store access.
+
+    Uses ``fcntl.flock`` on POSIX and ``msvcrt.locking`` on Windows. A failure to
+    acquire the lock is not fatal — the store degrades gracefully to unlocked
+    access rather than crashing concurrent invocations.
+    """
+    lock_path = path.with_suffix(path.suffix + ".lock")
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    fd = None
+    try:
+        try:
+            import msvcrt
+
+            fd = os.open(str(lock_path), os.O_RDWR | os.O_CREAT, 0o644)
+            msvcrt.locking(fd, msvcrt.LK_LOCK, 1)
+            yield
+            return
+        except (ImportError, OSError):
+            pass
+
+        try:
+            import fcntl
+
+            fd = os.open(str(lock_path), os.O_RDWR | os.O_CREAT, 0o644)
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            yield
+            return
+        except (ImportError, OSError):
+            pass
+
+        # No locking available on this platform; proceed unlocked.
+        yield
+    finally:
+        if fd is not None:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
 
 
 class SavedConnectionsStore:
@@ -128,8 +176,10 @@ class SavedConnectionsStore:
 
     def _write_data(self, connections: list[dict[str, Any]]) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        payload = {"connections": connections}
-        self.path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+        payload = json.dumps({"connections": connections}, indent=2)
+        tmp = self.path.with_suffix(self.path.suffix + ".tmp")
+        tmp.write_text(payload, encoding="utf-8")
+        os.replace(tmp, self.path)
 
     def load_all(self) -> list[SavedSSHConnection]:
         items = self._read_data()
@@ -148,27 +198,35 @@ class SavedConnectionsStore:
             conn.created_at = now
         conn.updated_at = now
 
-        items = self._read_data()
-        updated = False
-        new_items: list[dict[str, Any]] = []
-        for item in items:
-            if item.get("id") == conn.id:
+        with _file_lock(self.path):
+            items = self._read_data()
+            # Reject saving under a name already used by a *different* connection.
+            for item in items:
+                if item.get("name") == conn.name and item.get("id") != conn.id:
+                    raise ValueError(
+                        f"A connection named '{conn.name}' already exists (id={item.get('id')})."
+                    )
+            updated = False
+            new_items: list[dict[str, Any]] = []
+            for item in items:
+                if item.get("id") == conn.id:
+                    new_items.append(conn.to_dict())
+                    updated = True
+                else:
+                    new_items.append(item)
+            if not updated:
                 new_items.append(conn.to_dict())
-                updated = True
-            else:
-                new_items.append(item)
-        if not updated:
-            new_items.append(conn.to_dict())
-        self._write_data(new_items)
+            self._write_data(new_items)
 
     def delete(self, conn_id: str) -> bool:
-        items = self._read_data()
-        initial_count = len(items)
-        new_items = [item for item in items if item.get("id") != conn_id and item.get("name") != conn_id]
-        if len(new_items) != initial_count:
-            self._write_data(new_items)
-            return True
-        return False
+        with _file_lock(self.path):
+            items = self._read_data()
+            initial_count = len(items)
+            new_items = [item for item in items if item.get("id") != conn_id]
+            if len(new_items) != initial_count:
+                self._write_data(new_items)
+                return True
+            return False
 
     def test_connection(self, conn: SavedSSHConnection) -> tuple[bool, str, float]:
         """Test SSH connectivity and measure latency in milliseconds."""

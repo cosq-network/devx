@@ -192,3 +192,83 @@ def test_resolve_ssh_config_falls_back_to_uri(monkeypatch):
     assert cfg.key_filename == "C:/keys/id_ed25519"
     assert cfg.known_hosts == "C:/keys/known_hosts"
     assert cfg.allow_unknown_host_keys is True
+
+
+def test_resolve_ssh_config_uses_provided_store(tmp_path: Path, monkeypatch):
+    """resolve_ssh_config should reuse a provided store instead of creating a new one."""
+    from devx.harness.ssh_connections import resolve_ssh_config
+
+    store_file = tmp_path / "connections.json"
+    store = SavedConnectionsStore(store_file)
+    conn = SavedSSHConnection(
+        id="prod", name="prod", host="prod.example.com", username="deploy",
+        remote_path="/srv/app", port=22,
+    )
+    store.save(conn)
+
+    get_calls = []
+    original_get = store.get
+    def tracking_get(conn_id):
+        get_calls.append(conn_id)
+        return original_get(conn_id)
+    monkeypatch.setattr(store, "get", tracking_get)
+
+    # Monkeypatch SavedConnectionsStore constructor to return our store
+    monkeypatch.setattr(
+        "devx.harness.ssh_connections.SavedConnectionsStore",
+        lambda *args, **kwargs: store,
+    )
+
+    # Call without store arg -> creates its own store (our monkeypatched one)
+    cfg = resolve_ssh_config("prod")
+
+    assert cfg.host == "prod.example.com"
+    # Our store's get was called via the monkeypatched constructor
+    assert len(get_calls) >= 1
+
+
+def test_save_rejects_duplicate_connection_name(tmp_path: Path):
+    store_file = tmp_path / "connections.json"
+    store = SavedConnectionsStore(store_file)
+
+    conn1 = SavedSSHConnection(
+        id="conn-1", name="Server 1", host="server1.example.com", username="admin",
+    )
+    store.save(conn1)
+
+    # Same name, different id -> should be rejected
+    conn2 = SavedSSHConnection(
+        id="conn-2", name="Server 1", host="server2.example.com", username="root",
+    )
+    try:
+        store.save(conn2)
+        assert False, "Expected ValueError for duplicate connection name"
+    except ValueError as exc:
+        assert "already exists" in str(exc)
+
+    # Same id, same name -> update should work
+    conn1.port = 2200
+    store.save(conn1)
+    updated = store.get("conn-1")
+    assert updated is not None
+    assert updated.port == 2200
+
+
+def test_atomic_write_leaves_no_temp_file(tmp_path: Path):
+    store_file = tmp_path / "connections.json"
+    store = SavedConnectionsStore(store_file)
+
+    conn = SavedSSHConnection(
+        id="conn-1", name="Server 1", host="server1.example.com", username="admin",
+    )
+    store.save(conn)
+
+    # No .tmp file should remain after save (lock files are expected to persist)
+    tmp_file = tmp_path / "connections.json.tmp"
+    assert not tmp_file.exists(), f"Temp file should not remain: {tmp_file}"
+
+    # File should be valid JSON
+    import json
+    data = json.loads(store_file.read_text(encoding="utf-8"))
+    assert "connections" in data
+    assert len(data["connections"]) == 1

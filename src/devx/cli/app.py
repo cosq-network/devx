@@ -482,16 +482,16 @@ if typer is not None:
                 raise typer.BadParameter(f"Invalid remote URI or connection name: {exc}") from exc  # type: ignore[attr-defined]
             report = preflight_remote(ssh_cfg)
             if json_output:
-                print(json.dumps(report))
+                typer.echo(json.dumps(report))  # type: ignore[attr-defined]
             else:
-                print(f"remote: {report['username']}@{report['remote']}:{report['path']}")
+                typer.echo(f"remote: {report['username']}@{report['remote']}:{report['path']}")  # type: ignore[attr-defined]
                 for name, check in report["checks"].items():
                     icon = {"ok": "[ok]", "missing": "[warn]", "error": "[err]", "skipped": "[skip]"}.get(check.get("status"), "?")
                     line = f"  {icon} {name}: {check.get('status')}"
                     if check.get("detail"):
                         line += f" ({check['detail']})"
-                    print(line)
-                print(f"status: {report['status']}")
+                    typer.echo(line)  # type: ignore[attr-defined]
+                typer.echo(f"status: {report['status']}")  # type: ignore[attr-defined]
             if report["status"] != "ok":
                 raise typer.Exit(1)
             return

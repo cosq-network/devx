@@ -972,6 +972,9 @@ class TestActionHandlers:
                 self.cfg = cfg
                 self.closed = False
 
+            def ensure_connected(self):
+                pass
+
             def close(self):
                 self.closed = True
 
@@ -1001,6 +1004,9 @@ class TestActionHandlers:
             def __init__(self, cfg):
                 self.cfg = cfg
                 self.closed = False
+
+            def ensure_connected(self):
+                pass
 
             def close(self):
                 self.closed = True

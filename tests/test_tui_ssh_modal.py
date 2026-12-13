@@ -156,7 +156,44 @@ def test_connect_remote_resolves_saved_name_and_swaps_backend(monkeypatch, mock_
     assert mock_app._remote_backend is new_backend
     assert mock_app._remote_ssh == "prod"
     old_backend.close.assert_called_once()
+    new_backend.ensure_connected.assert_called_once()
     assert any("Connected remote SSH workspace" in m for m in mock_app._written)
+
+
+def test_connect_remote_ensure_connected_failure_closes_new_backend(monkeypatch, mock_app):
+    """If ensure_connected raises, the new backend is closed and old one kept."""
+    from devx.harness.ssh_backend import SshConfig
+    from devx.tui.components.actions import ActionHandlers
+
+    old_backend = MagicMock()
+    new_backend = MagicMock()
+    new_backend.ensure_connected.side_effect = ConnectionError("host unreachable")
+    mock_app._remote_backend = old_backend
+    mock_app._remote_ssh = "old-host"
+    mock_app._written = []
+    mock_app._write = lambda text: mock_app._written.append(text)
+    mock_app.update_workspace_status = lambda: None
+    mock_app.query_one = MagicMock(return_value=MagicMock())
+
+    settings = MagicMock()
+    settings.ssh_key_path = ""
+    settings.ssh_known_hosts = ""
+    settings.ssh_allow_unknown_keys = False
+    monkeypatch.setattr("devx.config.Settings.load", lambda: settings)
+
+    resolved_cfg = SshConfig(host="prod.example.com", username="deploy", port=2202, remote_path="/srv/app")
+    monkeypatch.setattr("devx.harness.ssh_connections.resolve_ssh_config", lambda *a, **k: resolved_cfg)
+    monkeypatch.setattr("devx.harness.ssh_backend.SshWorkspaceBackend", lambda cfg: new_backend)
+
+    ActionHandlers(mock_app).connect_remote("prod")
+
+    # Old backend preserved
+    assert mock_app._remote_backend is old_backend
+    assert mock_app._remote_ssh == "old-host"
+    old_backend.close.assert_not_called()
+    # New backend closed to avoid leaking the partially-established connection
+    new_backend.close.assert_called_once()
+    assert any("Remote connection error" in m for m in mock_app._written)
 
 
 def test_refresh_connections_clears_stale_selection_when_empty(mock_app):
