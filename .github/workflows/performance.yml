@@ -46,22 +46,37 @@ jobs:
           script: |
             const fs = require('fs');
             const path = 'benchmark-results.json';
-            if (fs.existsSync(path)) {
-              const results = JSON.parse(fs.readFileSync(path, 'utf8'));
-              let comment = '## 📊 Benchmark Results\n\n';
-              comment += '| Benchmark | Elapsed (ms) | Metrics |\n';
-              comment += '|-----------|--------------|---------|\n';
-              for (const r of results.results) {
-                comment += `| ${r.name} | ${r.elapsed_ms.toFixed(2)} | ${JSON.stringify(r.metrics)} |\n`;
-              }
-              try {
-                await github.rest.issues.createComment({
-                  issue_number: context.issue.number,
-                  owner: context.repo.owner,
-                  repo: context.repo.repo,
-                  body: comment
-                });
-              } catch (err) {
-                core.warning(`Could not post benchmark comment to PR: ${err.message}`);
-              }
+            if (!fs.existsSync(path)) {
+              core.warning(`Benchmark results file ${path} not found; skipping PR comment.`);
+              return;
+            }
+            let results;
+            try {
+              results = JSON.parse(fs.readFileSync(path, 'utf8'));
+            } catch (err) {
+              core.warning(`Failed to parse benchmark results: ${err.message}`);
+              return;
+            }
+            if (!Array.isArray(results?.results)) {
+              core.warning('Benchmark results missing expected "results" array; skipping PR comment.');
+              return;
+            }
+            let comment = '## 📊 Benchmark Results\n\n';
+            comment += '| Benchmark | Elapsed (ms) | Metrics |\n';
+            comment += '|-----------|--------------|---------|\n';
+            for (const r of results.results) {
+              const name = r?.name ?? 'unknown';
+              const elapsed = typeof r?.elapsed_ms === 'number' ? r.elapsed_ms.toFixed(2) : 'N/A';
+              const metrics = r?.metrics ? JSON.stringify(r.metrics) : '{}';
+              comment += `| ${name} | ${elapsed} | ${metrics} |\n`;
+            }
+            try {
+              await github.rest.issues.createComment({
+                issue_number: context.issue.number,
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                body: comment
+              });
+            } catch (err) {
+              core.warning(`Could not post benchmark comment to PR: ${err.message}`);
             }

@@ -27,6 +27,11 @@ jobs:
       version: ${{ steps.set_version.outputs.version }}
       is_release: ${{ steps.set_version.outputs.is_release }}
     steps:
+      - name: Validate RELEASE_PAT secret for release branches
+        if: ${{ (github.ref_name == 'develop' || startsWith(github.ref_name, 'release/') || startsWith(github.ref_name, 'hotfix/')) && !secrets.RELEASE_PAT }}
+        run: |
+          echo "ERROR: RELEASE_PAT secret is required for pushing version commits and tags to ${{ github.ref_name }}"
+          exit 1
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
