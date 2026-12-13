@@ -111,36 +111,50 @@ def _file_lock(path: Path) -> Iterator[None]:
     """
     lock_path = path.with_suffix(path.suffix + ".lock")
     lock_path.parent.mkdir(parents=True, exist_ok=True)
-    fd = None
-    try:
-        try:
-            import msvcrt
 
-            fd = os.open(str(lock_path), os.O_RDWR | os.O_CREAT, 0o644)
-            msvcrt.locking(fd, msvcrt.LK_LOCK, 1)
-            yield
-            return
-        except (ImportError, OSError):
-            pass
-
-        try:
-            import fcntl
-
-            fd = os.open(str(lock_path), os.O_RDWR | os.O_CREAT, 0o644)
-            fcntl.flock(fd, fcntl.LOCK_EX)
-            yield
-            return
-        except (ImportError, OSError):
-            pass
-
-        # No locking available on this platform; proceed unlocked.
-        yield
-    finally:
+    def _close_fd(fd: int | None) -> int | None:
         if fd is not None:
             try:
                 os.close(fd)
             except OSError:
                 pass
+        return None
+
+    # Try Windows locking first.
+    fd: int | None = None
+    try:
+        import msvcrt
+
+        fd = os.open(str(lock_path), os.O_RDWR | os.O_CREAT, 0o644)
+        try:
+            msvcrt.locking(fd, msvcrt.LK_LOCK, 1)
+            yield
+        except OSError:
+            pass
+        finally:
+            fd = _close_fd(fd)
+        return
+    except ImportError:
+        pass
+
+    # Try POSIX locking.
+    try:
+        import fcntl
+
+        fd = os.open(str(lock_path), os.O_RDWR | os.O_CREAT, 0o644)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            yield
+        except OSError:
+            pass
+        finally:
+            fd = _close_fd(fd)
+        return
+    except ImportError:
+        pass
+
+    # No locking available on this platform; proceed unlocked.
+    yield
 
 
 class SavedConnectionsStore:
@@ -194,43 +208,63 @@ class SavedConnectionsStore:
 
     def save(self, conn: SavedSSHConnection) -> None:
         now = datetime.now(UTC).isoformat()
-        if not conn.created_at:
-            conn.created_at = now
-        conn.updated_at = now
+        # Copy so the caller's object is not mutated.
+        conn_to_save = replace(
+            conn,
+            created_at=conn.created_at or now,
+            updated_at=now,
+        )
 
         with _file_lock(self.path):
             items = self._read_data()
             # Reject saving under a name already used by a *different* connection.
             for item in items:
-                if item.get("name") == conn.name and item.get("id") != conn.id:
+                if item.get("name") == conn_to_save.name and item.get("id") != conn_to_save.id:
                     raise ValueError(
-                        f"A connection named '{conn.name}' already exists (id={item.get('id')})."
+                        f"A connection named '{conn_to_save.name}' already exists (id={item.get('id')})."
                     )
             updated = False
             new_items: list[dict[str, Any]] = []
             for item in items:
-                if item.get("id") == conn.id:
-                    new_items.append(conn.to_dict())
+                if item.get("id") == conn_to_save.id:
+                    new_items.append(conn_to_save.to_dict())
                     updated = True
                 else:
                     new_items.append(item)
             if not updated:
-                new_items.append(conn.to_dict())
+                new_items.append(conn_to_save.to_dict())
             self._write_data(new_items)
 
     def delete(self, conn_id: str) -> bool:
         with _file_lock(self.path):
             items = self._read_data()
             initial_count = len(items)
-            new_items = [item for item in items if item.get("id") != conn_id]
+            new_items = [item for item in items if item.get("id") != conn_id and item.get("name") != conn_id]
             if len(new_items) != initial_count:
                 self._write_data(new_items)
                 return True
             return False
 
-    def test_connection(self, conn: SavedSSHConnection) -> tuple[bool, str, float]:
-        """Test SSH connectivity and measure latency in milliseconds."""
+    def test_connection(
+        self,
+        conn: SavedSSHConnection,
+        *,
+        key_filename: str | None = None,
+        known_hosts: str | None = None,
+        allow_unknown_host_keys: bool | None = None,
+    ) -> tuple[bool, str, float]:
+        """Test SSH connectivity and measure latency in milliseconds.
+
+        Global fallbacks (key_filename, known_hosts, allow_unknown_host_keys)
+        are applied only to fields the saved connection left unset.
+        """
         cfg = conn.to_ssh_config()
+        if key_filename and not cfg.key_filename:
+            cfg = replace(cfg, key_filename=key_filename)
+        if known_hosts and not cfg.known_hosts:
+            cfg = replace(cfg, known_hosts=known_hosts)
+        if allow_unknown_host_keys and not cfg.allow_unknown_host_keys:
+            cfg = replace(cfg, allow_unknown_host_keys=True)
         backend = SshWorkspaceBackend(cfg)
         start = time.perf_counter()
         try:

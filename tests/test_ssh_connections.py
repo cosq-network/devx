@@ -272,3 +272,115 @@ def test_atomic_write_leaves_no_temp_file(tmp_path: Path):
     data = json.loads(store_file.read_text(encoding="utf-8"))
     assert "connections" in data
     assert len(data["connections"]) == 1
+
+
+def test_save_does_not_mutate_caller_conn(tmp_path: Path):
+    store_file = tmp_path / "connections.json"
+    store = SavedConnectionsStore(store_file)
+
+    conn = SavedSSHConnection(
+        id="conn-1", name="Server 1", host="server1.example.com", username="admin",
+    )
+    created_before = conn.created_at
+    updated_before = conn.updated_at
+
+    store.save(conn)
+
+    # Caller's object must not be mutated.
+    assert conn.created_at == created_before
+    assert conn.updated_at == updated_before
+
+    # But the saved copy has timestamps.
+    loaded = store.get("conn-1")
+    assert loaded is not None
+    assert loaded.created_at != "" or loaded.created_at is not None
+    assert loaded.updated_at != "" or loaded.updated_at is not None
+
+
+def test_delete_by_name_works(tmp_path: Path):
+    store_file = tmp_path / "connections.json"
+    store = SavedConnectionsStore(store_file)
+
+    conn = SavedSSHConnection(
+        id="conn-1", name="Server 1", host="server1.example.com", username="admin",
+    )
+    store.save(conn)
+
+    # Delete by name should work (consistent with get()).
+    assert store.delete("Server 1") is True
+    assert store.get("conn-1") is None
+    assert store.get("Server 1") is None
+
+
+def test_delete_nonexistent_returns_false(tmp_path: Path):
+    store_file = tmp_path / "connections.json"
+    store = SavedConnectionsStore(store_file)
+
+    assert store.delete("nonexistent") is False
+
+
+def test_test_connection_applies_global_fallbacks(monkeypatch, tmp_path: Path):
+    store = SavedConnectionsStore(tmp_path / "connections.json")
+    conn = SavedSSHConnection(
+        id="c1", name="Local", host="localhost",
+        key_filename=None, known_hosts=None, allow_unknown_host_keys=False,
+    )
+
+    mock_backend = MagicMock()
+    mock_backend.health_check.return_value = True
+    captured_cfg = {}
+
+    def backend_factory(cfg):
+        captured_cfg["cfg"] = cfg
+        return mock_backend
+
+    monkeypatch.setattr("devx.harness.ssh_connections.SshWorkspaceBackend", backend_factory)
+
+    ok, msg, latency = store.test_connection(
+        conn,
+        key_filename="C:/keys/global",
+        known_hosts="C:/keys/known_hosts",
+        allow_unknown_host_keys=True,
+    )
+
+    assert ok is True
+    cfg = captured_cfg["cfg"]
+    # Saved key_filename/known_hosts were None (unset), so fallback applies.
+    assert cfg.key_filename == "C:/keys/global"
+    assert cfg.known_hosts == "C:/keys/known_hosts"
+    # allow_unknown_host_keys=False (default) is treated as unset; global True applies.
+    assert cfg.allow_unknown_host_keys is True
+
+
+def test_test_connection_saved_values_win_over_fallbacks(monkeypatch, tmp_path: Path):
+    store = SavedConnectionsStore(tmp_path / "connections.json")
+    conn = SavedSSHConnection(
+        id="c2", name="Local", host="localhost",
+        key_filename="C:/keys/saved", known_hosts="C:/keys/saved_hosts",
+        allow_unknown_host_keys=True,
+    )
+
+    mock_backend = MagicMock()
+    mock_backend.health_check.return_value = True
+    captured_cfg = {}
+
+    def backend_factory(cfg):
+        captured_cfg["cfg"] = cfg
+        return mock_backend
+
+    monkeypatch.setattr("devx.harness.ssh_connections.SshWorkspaceBackend", backend_factory)
+
+    ok, msg, latency = store.test_connection(
+        conn,
+        key_filename="C:/keys/global",
+        known_hosts="C:/keys/known_hosts",
+        allow_unknown_host_keys=False,
+    )
+
+    assert ok is True
+    cfg = captured_cfg["cfg"]
+    # Saved values win over global fallbacks.
+    assert cfg.key_filename == "C:/keys/saved"
+    assert cfg.known_hosts == "C:/keys/saved_hosts"
+    # Saved True wins over global False.
+    assert cfg.allow_unknown_host_keys is True

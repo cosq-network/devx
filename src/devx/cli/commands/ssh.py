@@ -62,15 +62,22 @@ def register_ssh_commands(app: typer.Typer) -> None:
     @ssh_app.command(name="test")
     def ssh_test(name_or_id: str) -> None:
         """Test connectivity and measure latency to a saved SSH connection."""
+        from devx.config import Settings
         from devx.harness.ssh_connections import SavedConnectionsStore
 
+        settings = Settings.load()
         store = SavedConnectionsStore()
         conn = store.get(name_or_id)
         if not conn:
             typer.echo(f"SSH connection '{name_or_id}' not found.")
             raise typer.Exit(1)
         typer.echo(f"Testing connection to {conn.name} ({conn.host}:{conn.port})...")
-        ok, msg, latency = store.test_connection(conn)
+        ok, msg, latency = store.test_connection(
+            conn,
+            key_filename=settings.ssh_key_path or None,
+            known_hosts=settings.ssh_known_hosts or None,
+            allow_unknown_host_keys=(settings.ssh_allow_unknown_keys or None),
+        )
         if ok:
             typer.echo(f"PASS: {msg} (Latency: {latency} ms)")
         else:
