@@ -83,7 +83,7 @@ devx ask [OPTIONS] PROMPT
 - `--plan-only`: Run the Planner agent, display the implementation plan, and exit without modifying files or running commands.
 - `--plan-first` / `--no-plan-first`: Prompt for plan confirmation before executing code changes. (Default: enabled for interactive terminals).
 - `--approve-all`: Automatically approve all file writes and shell commands. **Use only in isolated/trusted containers.**
-- `--remote <uri>`: Target a remote SSH workspace (e.g. `ssh://user@host/path` or `~/.ssh/config` alias).
+- `--remote <uri-or-name>`: Target a remote SSH workspace — a saved connection name/ID (`devx ssh add`) or a URI (e.g. `ssh://user@host/path` or `~/.ssh/config` alias).
 - `--container <uri>`: Target an existing container workspace (e.g. `container://container_name/path`). Note: mutually exclusive with `--remote`.
 - `--ssh-key <path>`: Path to custom private SSH key file.
 - `--ssh-known-hosts <path>`: Custom `known_hosts` file path for strict host key verification.
@@ -234,7 +234,7 @@ devx changes [ACTION] [OPTIONS]
 
 ### Options
 - `--run <id>`: Target a specific run ID instead of the most recent run.
-- `--remote <uri>`: Target a remote SSH workspace.
+- `--remote <uri-or-name>`: Target a remote SSH workspace.
 - `--container <uri>`: Target a container workspace.
 
 ### Examples
@@ -261,7 +261,7 @@ devx verify [OPTIONS]
 
 ### Options
 - `--run <id>`: Restrict verification to a single run.
-- `--remote <uri>`: Verify a remote SSH workspace.
+- `--remote <uri-or-name>`: Verify a remote SSH workspace.
 - `--container <uri>`: Verify a container workspace.
 - `--json`: Output machine-readable verification statuses.
 
@@ -300,7 +300,7 @@ devx report IDENTIFIER [OPTIONS]
 - `IDENTIFIER`: Session ID, session name, or run ID.
 - `-o, --out <path>`: Write the Markdown report to a file.
 - `--json`: Output report as JSON.
-- `-r, --remote <uri>`: Remote SSH workspace URI for hash verification.
+- `-r, --remote <uri-or-name>`: Remote SSH workspace URI or saved connection name for hash verification.
 - `-c, --container <uri>`: Container workspace URI for hash verification.
 
 ### Output Content
@@ -354,7 +354,7 @@ devx doctor [OPTIONS]
 ```
 
 ### Options
-- `--remote <uri>`: Run an SSH preflight check (checks connectivity, auth, SFTP write permissions, git presence, and `.venv` status).
+- `--remote <uri-or-name>`: Run an SSH preflight check (checks connectivity, auth, SFTP write permissions, git presence, and `.venv` status).
 - `--ssh-key <path>`: SSH key for remote check.
 - `--ssh-known-hosts <path>`: Known hosts file.
 - `--accept-new-keys`: Auto-accept unseen host keys.

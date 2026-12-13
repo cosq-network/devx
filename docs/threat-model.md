@@ -174,7 +174,7 @@ are never logged.
 - Run remote commands as a **least-privilege user** whose access is scoped to
   the workspace.
 - Prefer `DEVX_POLICY_PRESET=strict` for remote runs.
-- Preflight with `devx doctor --remote <uri>` before trusting a new host.
+- Preflight with `devx doctor --remote <uri-or-name>` before trusting a new host.
 - Keep `--approve-all` out of shared or production environments.
 - Export audit trails to storage you control.
 

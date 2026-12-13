@@ -145,7 +145,7 @@ Slash commands provide instant control over configuration, sessions, models, and
 
 | Command | Description |
 |---|---|
-| `/remote connect <uri>` | Connect to a remote SSH workspace (e.g. `dev-box:/srv/app`) |
+| `/remote connect <uri-or-name>` | Connect to a remote SSH workspace — a saved connection name/ID or a bare URI (e.g. `dev-box:/srv/app`) |
 | `/remote disconnect` | Disconnect remote SSH backend and return to the local workspace |
 | `/remote status` | Display connection status, host key details, and remote working directory |
 

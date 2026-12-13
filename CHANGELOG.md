@@ -2,6 +2,8 @@
 
 ## Unreleased (0.2.0-dev.0)
 
+- Saved SSH connections: `--remote`, `devx doctor --remote`, `devx remote list/launch/attach`, the TUI `/remote connect`, and the LangGraph agent builder now accept a saved connection name/ID (`devx ssh add <name> <host> ...`) in addition to bare SSH URIs. `resolve_ssh_config()` resolves saved names (keeping their stored key/known_hosts/allow_unknown_host_keys settings, applying global fallbacks only to unset fields) or falls back to URI parsing for bare targets.
+
 - Hardened path governance across the local, SSH, and container backends: a bare `.` root is now anchored to the real workspace (via `pwd`/SFTP `normalize`), absolute and `..` paths are contained against that root, and symlinks are canonicalized through the backend's own `realpath`/SFTP so links pointing outside the workspace are refused. Container command output is captured with a hard bound instead of buffering unbounded.
 - Parallel tool execution now fails closed: a write or command that requires approval is denied when no approval callback was supplied (e.g. a headless run), instead of proceeding.
 - Context assembly now redacts detected secrets before content reaches the model (agent context and the remote read path) and discovers project files without following symlinks; the change-selector matcher requires directory-qualified requests to match by path suffix so `devx changes accept/reject` can no longer grab a sibling by basename alone.
@@ -19,8 +21,8 @@
 - Fixed `devx init` crashing on Windows: `UserConfig`/`PROVIDERS`/`catalog_models` are now imported from `devx.configuration` (they are not part of `devx.config`'s `Settings` module).
 - Fixed a Windows console crash class: CLI status output (`doctor`, `health`, `verify`, `init`, `report`) no longer prints glyphs the legacy cp1252 console cannot encode (`✓`/`✗`/`⚠`/`↩`/`→` are now `[ok]`/`[err]`/`[warn]`/`[rev]`/`->`), so piped/redirected output works in any terminal.
 
-- Added Remote SSH Workspace support: Pluggable `WorkspaceBackend` architecture with `SshWorkspaceBackend` (SFTP filesystem operations, remote atomic edits, remote command/test execution, and remote path sandboxing) configurable via URI (`ssh://user@host:port/path`) or CLI options (`--remote`, `--ssh-key`).
-- Added governed remote execution hardening: dropped SSH transports are detected and transparently reconnected with backoff (clear `ConnectionError` on failure), remote commands run under `setsid` with process-group cancellation on cancel/timeout, and `devx doctor --remote <uri>` preflights connection, path, writability, git, and venv before a run.
+- Added Remote SSH Workspace support: Pluggable `WorkspaceBackend` architecture with `SshWorkspaceBackend` (SFTP filesystem operations, remote atomic edits, remote command/test execution, and remote path sandboxing) configurable via URI (`ssh://user@host:port/path`) or saved connection name/ID (`devx ssh add <name> ...`), selectable with `--remote`, `--ssh-key`, or `DEVX_REMOTE_SSH`.
+- Added governed remote execution hardening: dropped SSH transports are detected and transparently reconnected with backoff (clear `ConnectionError` on failure), remote commands run under `setsid` with process-group cancellation on cancel/timeout, and `devx doctor --remote <uri-or-name>` preflights connection, path, writability, git, and venv before a run.
 - Added a container workspace backend (`ContainerWorkspaceBackend`) targeting `container://name/path` or `docker://name/path` via `docker exec`, selectable with `devx ask --container` or `DEVX_CONTAINER` (no bind mount required).
 - Added policy presets (`default`, `remote_only`, `deny_local_writes`, `strict`) with hard constraints enforced even for approved actions, configurable via `DEVX_POLICY_PRESET` or `.devx/config.json`.
 - Added per-model pricing and cost reporting: token usage is persisted to the session DB and surfaced with `devx usage` (`pricing.py`).

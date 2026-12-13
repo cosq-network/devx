@@ -39,15 +39,16 @@ Work directly on cloud instances, remote Linux workstations, staging servers, or
 
 ### Connection URI Formats
 
-`devx` accepts two styles of SSH addresses:
+`devx` accepts three styles of SSH addresses:
 
 1. **Direct URIs**:
    ```bash
    devx ask "profile slow queries in @app.py" --remote ssh://ubuntu@192.168.1.50:22/srv/my-service --ssh-key ~/.ssh/id_ed25519
 
-# DEVX_SSH_KNOWN_HOSTS: Set this env var to your known_hosts file path
-export DEVX_SSH_KNOWN_HOSTS=~/.ssh/known_hosts
+   # DEVX_SSH_KNOWN_HOSTS: Set this env var to your known_hosts file path
+   export DEVX_SSH_KNOWN_HOSTS=~/.ssh/known_hosts
    ```
+
 2. **`~/.ssh/config` Host Aliases**:
    You can reference host aliases defined in your local `~/.ssh/config`:
    ```bash
@@ -58,6 +59,15 @@ export DEVX_SSH_KNOWN_HOSTS=~/.ssh/known_hosts
    - Specific identity keys (`IdentityFile`).
    - Custom port configurations.
    - SSH agent forwarding.
+
+3. **Saved SSH connections** (`devx ssh add`):
+   Save a connection once and reference it by name or ID anywhere a `--remote` target is accepted:
+   ```bash
+   devx ssh add prod --host prod.example.com --user deploy --port 22 --path /srv/app --key ~/.ssh/id_ed25519
+   devx ask "profile slow queries in @app.py" --remote prod
+   devx doctor --remote prod
+   ```
+   Saved connections are stored in `~/.devx/connections.json` (overridable via `DEVX_CONNECTIONS_JSON`). Manage them with `devx ssh add|list|test|remove`. A saved connection keeps its own stored auth/host-key settings; global fallbacks (`DEVX_SSH_KEY`, `DEVX_SSH_KNOWN_HOSTS`, `DEVX_SSH_ALLOW_UNKNOWN_KEYS`) apply only to fields the saved connection left unset.
 
 ### Remote Execution Features
 
@@ -76,6 +86,7 @@ Never run code against an unverified remote server. Run `devx doctor` with your 
 
 ```bash
 devx doctor --remote deploy@staging-server:/srv/api --ssh-key ~/.ssh/id_rsa
+devx doctor --remote prod --ssh-key ~/.ssh/id_rsa
 ```
 
 The preflight check verifies:
@@ -153,12 +164,14 @@ The change journal records relative workspace paths. This allows audit and verif
 ### Verifying Remote Workspaces for Drift
 ```bash
 devx verify --remote dev-box:/srv/app
+devx verify --remote prod
 ```
 Compares hashes on the remote machine via SFTP. Exits `0` if all files match the journal, or `1` if unexpected drift occurred.
 
 ### Generating Remote PR Reports
 ```bash
 devx report my-session --remote dev-box:/srv/app --out pr-summary.md
+devx report my-session --remote prod --out pr-summary.md
 ```
 Threads the remote backend into the report generator, ensuring verified file diffs reflect the true state of the remote server.
 

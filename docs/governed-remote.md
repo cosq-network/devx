@@ -28,6 +28,8 @@ governance controls, and how to verify a setup before you trust it.
 ```bash
 devx doctor --remote deploy@bastion:/srv/app
 devx ask "fix the failing test" --remote deploy@bastion:/srv/app
+devx doctor --remote prod   # saved connection name (see Saved SSH connections below)
+devx ask "fix the failing test" --remote prod
 ```
 
 URI forms accepted by `SshConfig.from_uri`:
@@ -37,13 +39,34 @@ URI forms accepted by `SshConfig.from_uri`:
 | `user@host:/path` | `deploy@prod:/srv/app` |
 | `ssh://user:password@host:port/path` | `ssh://deploy:s3cret@prod:2222/srv/app` |
 
+#### Saved SSH connections
+
+Instead of typing a bare URI every time, you can save a connection with `devx ssh add` and reference it by name or ID:
+
+```bash
+devx ssh add prod --host prod.example.com --user deploy --port 22 --path /srv/app --key ~/.ssh/id_ed25519
+devx doctor --remote prod
+devx ask "fix the failing test" --remote prod
+```
+
+Saved connections are stored in `~/.devx/connections.json` (overridable via `DEVX_CONNECTIONS_JSON`). Manage them with:
+
+| Command | Purpose |
+| --- | --- |
+| `devx ssh add <name> --host <host> --user <user> [...]` | Save a new connection |
+| `devx ssh list` | List all saved connections |
+| `devx ssh test <name>` | Test connectivity and measure latency |
+| `devx ssh remove <name>` | Delete a saved connection |
+
+A saved connection keeps its own stored auth/host-key settings (`key_filename`, `known_hosts`, `allow_unknown_host_keys`). When you connect by name, global fallbacks (`DEVX_SSH_KEY`, `DEVX_SSH_KNOWN_HOSTS`, `DEVX_SSH_ALLOW_UNKNOWN_KEYS`) are applied only to fields the saved connection left unset.
+
 Details not in the URI are resolved from `~/.ssh/config` (host, user, port,
 `IdentityFile`, `ProxyCommand`) and from the environment. An explicit URI port
 (`ssh://host:49153/path`) always wins over a `Port` stanza in the config:
 
 | Variable / setting | Purpose |
 | --- | --- |
-| `DEVX_REMOTE_SSH` | Default remote URI when `--remote` is not passed |
+| `DEVX_REMOTE_SSH` | Default remote target — a saved connection name/ID or a URI when `--remote` is not passed |
 | `DEVX_SSH_KEY` | Private key path (`ask --ssh-key` overrides per run) |
 | `DEVX_SSH_KNOWN_HOSTS` | Path to an SSH `known_hosts` file used for host-key verification |
 | `DEVX_SSH_ALLOW_UNKNOWN_KEYS` | Opt-in: auto-add a new host key on first connect (throwaway targets only) |
@@ -199,9 +222,9 @@ Models without a known price are listed as *unpriced* rather than estimated.
 
 ## Verifying a deployment
 
-1. `devx doctor --remote <uri> --json` — connection, auth, path, write access,
+1. `devx doctor --remote <uri-or-name> --json` — connection, auth, path, write access,
    git, virtualenv.
-2. `DEVX_POLICY_PRESET=strict devx ask "<small task>" --remote <uri>` — observe
+2. `DEVX_POLICY_PRESET=strict devx ask "<small task>" --remote <uri-or-name>` — observe
    the approval prompts and the resulting change journal.
 3. `devx changes list` then `devx changes reject <path>` — confirm a single-file
    revert works and is hash-guarded.

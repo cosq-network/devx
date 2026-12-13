@@ -166,7 +166,7 @@ devx usage --run 4f2a1c --markdown
 | `/compact` | Compact session context to bound token usage |
 | `/session` | List or switch active sessions |
 | `/cancel` | Cancel an active agent run immediately |
-| `/remote connect <uri>` | Switch to a remote SSH workspace |
+| `/remote connect <uri-or-name>` | Switch to a remote SSH workspace — a saved connection name/ID or a bare URI |
 | **Ctrl+C** *(single)* | Cancel active run / copy transcript when idle |
 | **Ctrl+C** *(twice)* | Quit the TUI |
 | **Ctrl+Q** | Quit the TUI with remote backend cleanup |

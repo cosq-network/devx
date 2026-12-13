@@ -278,7 +278,7 @@ Both `DEVX_*` and legacy `DEV_*` variable names are supported, with `DEVX_*` tak
 | `DEVX_MODEL` | `gpt-4o` | Model name to use |
 | `DEVX_PROVIDER` | `openai` | Provider: `openai`, `anthropic`, `gemini` (alias `google`), `openrouter`, `ollama`, `baseten` |
 | `DEVX_WORKSPACE` | `cwd` (current working directory) | Workspace root directory |
-| `DEVX_REMOTE_SSH` | `""` | Remote workspace SSH target (`user@host:/path` or `ssh://...`) |
+| `DEVX_REMOTE_SSH` | `""` | Default remote SSH target — a saved connection name/ID (`devx ssh add`) or a URI (`user@host:/path` or `ssh://...`) |
 | `DEVX_SSH_KEY` | `""` | Path to private SSH key for remote authentication |
 | `DEVX_SSH_KNOWN_HOSTS` | `""` | Path to an SSH `known_hosts` file used for host-key verification |
 | `DEVX_SSH_ALLOW_UNKNOWN_KEYS` | `false` | Auto-add a new SSH host key on first connect (throwaway/lab targets only) |
@@ -451,7 +451,7 @@ devx ask --plan-only "design the authentication refactor"  # plan without edits
 |---|---|
 | `--session NAME` | Resume or create a named session |
 | `-m, --mode MODE` | Operational persona: `code` (default), `architect`, `review`, `ask` |
-| `-r, --remote URI` | Remote workspace SSH target (e.g. `user@host:/path` or `ssh://...`) |
+| `-r, --remote URI-or-name` | Remote workspace SSH target — a saved connection name/ID (`devx ssh add <name> <host> ...`) or a URI (e.g. `user@host:/path` or `ssh://...`) |
 | `--ssh-key PATH` | Path to private SSH key for remote authentication |
 | `--container URI` | Container workspace target (`container://name/path` or `docker://name/path`) |
 | `--plan-first / --no-plan-first` | Prompt for user confirmation on generated plan before coding (enabled by default) |
@@ -562,6 +562,26 @@ auto-trust that one-time throwaway key (real servers should add the key to a
 `known_hosts` file and set `DEVX_SSH_KNOWN_HOSTS` instead). For a declarative,
 inspectable alternative, `docker-compose.yml` in the repo root boots the same
 workspace (`docker compose up -d`).
+
+### `devx ssh`
+
+Manage saved SSH connections (stored in `~/.devx/connections.json`, overridable via `DEVX_CONNECTIONS_JSON`). Saved connections can be referenced by name or ID wherever a `--remote` URI is accepted (`devx ask --remote <name>`, `devx doctor --remote <name>`, `devx remote list --remote <name>`, `/remote connect <name>` in the TUI).
+
+```bash
+# Save a connection for reuse
+devx ssh add prod --host prod.example.com --user deploy --port 22 --path /srv/app --key ~/.ssh/id_ed25519
+
+# List saved connections
+devx ssh list
+
+# Test connectivity to a saved connection
+devx ssh test prod
+
+# Remove a saved connection
+devx ssh remove prod
+```
+
+A saved connection keeps its own stored auth/host-key settings (`key_filename`, `known_hosts`, `allow_unknown_host_keys`). When you connect by name, global fallbacks (`DEVX_SSH_KEY`, `DEVX_SSH_KNOWN_HOSTS`, `DEVX_SSH_ALLOW_UNKNOWN_KEYS`) are applied only to fields the saved connection left unset.
 
 ### `devx changes`
 
@@ -727,7 +747,7 @@ Launch the TUI with `devx tui`.
 | `/cancel` | Request cancellation of the active run |
 | `/copy` | Copy the selected or full transcript |
 | `/setup`, `/provider`, `/model` | Configure provider and model settings |
-| `/remote connect <uri>` | Connect the workspace to a remote host via SSH/SFTP |
+| `/remote connect <uri-or-name>` | Connect the workspace to a remote host via SSH/SFTP — a saved connection name/ID or a bare SSH URI |
 | `/remote disconnect` | Disconnect remote SSH workspace and revert to local directory |
 | `/clear` | Clear the current conversation |
 | `/help` | Show help for available commands |

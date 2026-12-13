@@ -643,7 +643,7 @@ The TUI supports the following core commands:
 | `/undo` | Restore the last run's safe journaled changes | Calls `ChangeJournal.rollback` |
 | `/plan <task>` | Produce a plan without coding or mutations | Runs planner only |
 | `/cancel` | Request cancellation of an active run | Cancels `CancellationToken` |
-| `/remote connect <uri>` | Connect the workspace to a remote host via SSH/SFTP | Updates active backend to `SshWorkspaceBackend` |
+| `/remote connect <uri-or-name>` | Connect the workspace to a remote host via SSH/SFTP — a saved connection name/ID or a bare URI | Updates active backend to `SshWorkspaceBackend` |
 | `/remote disconnect` | Disconnect remote SSH workspace and revert to local directory | Restores `LocalWorkspaceBackend` |
 | `/copy` | Copy selected or full transcript | Native clipboard helper |
 | `/exit` | Quit the TUI | Triggers Textual `action_quit` |
@@ -685,7 +685,7 @@ The agent harness decouples file operations and process execution behind the `Wo
 
 - **`LocalWorkspaceBackend`**: Direct local filesystem access and `subprocess.run` command execution for standard workspaces.
 - **`SshWorkspaceBackend`**: Remote development over Paramiko SSH/SFTP:
-  - Transparent parsing of SSH URIs (`ssh://user:pass@host:port/path` or `user@host:/path`).
+  - Transparent parsing of SSH URIs (`ssh://user:pass@host:port/path` or `user@host:/path`) and saved connection names (`devx ssh add <name> ...`).
   - OpenSSH config resolution (`~/.ssh/config`) with bastion jump-host `ProxyCommand` tunneling.
   - Fast single-roundtrip remote file discovery using `git ls-files -co --exclude-standard`.
   - Remote virtual environment auto-detection and activation (`.venv/bin/activate`).
