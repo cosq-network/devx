@@ -24,6 +24,9 @@ def test_cli_doctor_remote_preflight(monkeypatch: Any) -> None:
     from devx.harness.backend import BackendToolResult
 
     monkeypatch.setattr(
+        "devx.harness.ssh_connections.SavedConnectionsStore.get", lambda self, conn_id: None
+    )
+    monkeypatch.setattr(
         "devx.harness.ssh_backend.SshConfig.load_ssh_config", lambda host: {}
     )
     mock_backend = MagicMock()
@@ -45,6 +48,9 @@ def test_cli_doctor_remote_preflight_failure(monkeypatch: Any) -> None:
     from unittest.mock import MagicMock
 
     monkeypatch.setattr(
+        "devx.harness.ssh_connections.SavedConnectionsStore.get", lambda self, conn_id: None
+    )
+    monkeypatch.setattr(
         "devx.harness.ssh_backend.SshConfig.load_ssh_config", lambda host: {}
     )
     mock_backend = MagicMock()
@@ -65,6 +71,9 @@ def test_cli_doctor_remote_preflight_json(monkeypatch: Any) -> None:
     from devx.harness.backend import BackendToolResult
 
     monkeypatch.setattr(
+        "devx.harness.ssh_connections.SavedConnectionsStore.get", lambda self, conn_id: None
+    )
+    monkeypatch.setattr(
         "devx.harness.ssh_backend.SshConfig.load_ssh_config", lambda host: {}
     )
     mock_backend = MagicMock()
@@ -83,7 +92,10 @@ def test_cli_doctor_remote_preflight_json(monkeypatch: Any) -> None:
     assert payload["checks"]["venv"]["status"] == "missing"
 
 
-def test_cli_doctor_remote_invalid_uri() -> None:
+def test_cli_doctor_remote_invalid_uri(monkeypatch: Any) -> None:
+    monkeypatch.setattr(
+        "devx.harness.ssh_connections.SavedConnectionsStore.get", lambda self, conn_id: None
+    )
     result = runner.invoke(app, ["doctor", "--remote", "not-a-valid-uri"])
     assert result.exit_code == 2
 
@@ -317,3 +329,108 @@ def test_settings_load_preserves_precedence(monkeypatch: Any, tmp_path: Path) ->
     assert s.max_context_files == 5
     assert s.max_context_messages == 24
     assert s.max_context_chars == 24000
+
+
+def test_cli_doctor_remote_accepts_saved_name(monkeypatch: Any, tmp_path: Path) -> None:
+    from unittest.mock import MagicMock
+
+    from devx.harness.backend import BackendToolResult
+    from devx.harness.ssh_connections import SavedConnectionsStore, SavedSSHConnection
+
+    store = SavedConnectionsStore(tmp_path / "connections.json")
+    store.save(
+        SavedSSHConnection(
+            id="prod",
+            name="prod",
+            host="prod.example.com",
+            username="deploy",
+            remote_path="/srv/app",
+            port=22,
+        )
+    )
+    monkeypatch.setattr("devx.harness.ssh_connections.SavedConnectionsStore", lambda: store)
+
+    mock_backend = MagicMock()
+    mock_backend.is_dir.return_value = True
+    mock_backend.exists.return_value = True
+    mock_backend.run_command.return_value = BackendToolResult(True, "true\n", 0)
+    monkeypatch.setattr("devx.harness.ssh_backend.SshWorkspaceBackend", lambda cfg: mock_backend)
+
+    result = runner.invoke(app, ["doctor", "--remote", "prod"])
+    assert result.exit_code == 0
+    assert "status: ok" in result.output
+    assert "prod.example.com" in result.output
+
+
+def test_cli_ask_remote_accepts_saved_name(monkeypatch: Any, tmp_path: Path) -> None:
+    """`ask --remote <saved-name>` resolves the saved connection config into the backend."""
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+
+    from devx.harness.ssh_connections import SavedConnectionsStore, SavedSSHConnection
+
+    store = SavedConnectionsStore(tmp_path / "connections.json")
+    store.save(
+        SavedSSHConnection(
+            id="prod",
+            name="prod",
+            host="prod.example.com",
+            port=2202,
+            username="deploy",
+            remote_path="/srv/app",
+            key_filename="C:/keys/prod",
+            known_hosts="C:/keys/known_hosts",
+            allow_unknown_host_keys=True,
+        )
+    )
+    monkeypatch.setattr("devx.harness.ssh_connections.SavedConnectionsStore", lambda: store)
+
+    mock_backend = MagicMock()
+    captured_cfg = {}
+
+    def backend_factory(cfg):
+        captured_cfg["cfg"] = cfg
+        return mock_backend
+
+    monkeypatch.setattr("devx.harness.ssh_backend.SshWorkspaceBackend", backend_factory)
+
+    monkeypatch.setattr(
+        "devx.completion.parser.parse_file_mentions",
+        lambda prompt, workspace, backend=None: (prompt, [], []),
+    )
+
+    mock_session_store = MagicMock()
+    mock_session_store.load.return_value = None
+    monkeypatch.setattr("devx.cli.app.SessionStore", lambda *a, **k: mock_session_store)
+
+    mock_graph = MagicMock()
+    mock_graph.invoke.return_value = {"result": "done", "status": "ok"}
+    monkeypatch.setattr("devx.agents.graph.build_supervisor_graph", lambda *a, **k: mock_graph)
+
+    settings = SimpleNamespace(
+        remote_ssh="",
+        ssh_key_path="",
+        ssh_known_hosts="",
+        ssh_allow_unknown_keys=False,
+        session_db=str(tmp_path / "sessions.db"),
+        workspace=str(tmp_path),
+        mode=None,
+    )
+    settings.validate = lambda: None
+    monkeypatch.setattr("devx.cli.app._load_settings", lambda: settings)
+
+    monkeypatch.setattr("devx.cli.app.configure_logging", lambda *a, **k: None)
+    monkeypatch.setattr("devx.cli.app.configure_tracing", lambda *a, **k: None)
+
+    result = runner.invoke(
+        app, ["ask", "hello", "--remote", "prod", "--approve-all", "--plan-only"]
+    )
+    assert result.exit_code == 0, result.output
+    cfg = captured_cfg["cfg"]
+    assert cfg.host == "prod.example.com"
+    assert cfg.port == 2202
+    assert cfg.username == "deploy"
+    assert cfg.remote_path == "/srv/app"
+    assert cfg.key_filename == "C:/keys/prod"
+    assert cfg.known_hosts == "C:/keys/known_hosts"
+    assert cfg.allow_unknown_host_keys is True

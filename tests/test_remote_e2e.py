@@ -50,13 +50,24 @@ def _docker_available() -> bool:
         return False
 
 
-def _wait_for_port(host: str, port: int, timeout: float) -> None:
+def _wait_for_ssh_banner(host: str, port: int, timeout: float) -> None:
+    """Wait until sshd actually speaks SSH, not merely accepts TCP.
+
+    Docker publishes the host port before the container's sshd is listening
+    (and sshd may still be generating host keys on first boot), so a bare TCP
+    connect can succeed while the first real handshake fails with ``Error
+    reading SSH protocol banner``. Reading the identification string proves the
+    server is ready for authentication.
+    """
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
-            probe.settimeout(1.0)
-            if probe.connect_ex((host, port)) == 0:
-                return
+        try:
+            with socket.create_connection((host, port), timeout=2.0) as probe:
+                probe.settimeout(2.0)
+                if probe.recv(256).startswith(b"SSH-"):
+                    return
+        except OSError:
+            pass
         time.sleep(0.5)
     raise TimeoutError(f"sshd did not become ready on {host}:{port} within {timeout}s")
 
@@ -76,7 +87,7 @@ def _start_container() -> tuple[str, int]:
         ["docker", "port", name, "2222"], check=True, capture_output=True, timeout=60
     ).stdout.decode().strip()
     port = int(mapping.rsplit(":", 1)[-1])
-    _wait_for_port("127.0.0.1", port, 120)
+    _wait_for_ssh_banner("127.0.0.1", port, 120)
     subprocess.run(
         ["docker", "exec", "-u", "root", name, "sh", "-c",
          "mkdir -p /config/repo && chown -R 1000:1000 /config/repo"],

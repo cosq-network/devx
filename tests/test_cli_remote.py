@@ -74,7 +74,7 @@ def test_remote_list_explicit_uri_and_empty():
     backend, backend_patch = _backend_patch()
     with backend_patch, patch(
         "devx.harness.ssh_connections.SavedConnectionsStore.get", return_value=None
-    ), patch("devx.harness.ssh_backend.SshConfig.from_uri") as from_uri, patch(
+    ), patch("devx.harness.ssh_connections.SshConfig.from_uri") as from_uri, patch(
         "devx.harness.remote_client.RemoteSessionClient"
     ) as client_cls:
         client_cls.return_value.list_sessions.return_value = []
@@ -91,7 +91,7 @@ def test_remote_launch_forwards_flags():
     backend, backend_patch = _backend_patch()
     with backend_patch, patch(
         "devx.harness.ssh_connections.SavedConnectionsStore.get", return_value=None
-    ), patch("devx.harness.ssh_backend.SshConfig.from_uri"), patch(
+    ), patch("devx.harness.ssh_connections.SshConfig.from_uri"), patch(
         "devx.harness.remote_runner.launch_remote_session", return_value=("session-1", 4242)
     ) as launch:
         result = CliRunner().invoke(
@@ -125,7 +125,7 @@ def test_remote_attach_shows_events():
     events = [{"type": "step", "data": {"n": 1}}, {"type": "done", "data": "ok"}]
     with backend_patch, patch(
         "devx.harness.ssh_connections.SavedConnectionsStore.get", return_value=None
-    ), patch("devx.harness.ssh_backend.SshConfig.from_uri"), patch(
+    ), patch("devx.harness.ssh_connections.SshConfig.from_uri"), patch(
         "devx.harness.remote_client.RemoteSessionClient"
     ) as client_cls:
         client = client_cls.return_value
@@ -148,7 +148,7 @@ def test_remote_attach_missing_session_exits_one():
     backend, backend_patch = _backend_patch()
     with backend_patch, patch(
         "devx.harness.ssh_connections.SavedConnectionsStore.get", return_value=None
-    ), patch("devx.harness.ssh_backend.SshConfig.from_uri"), patch(
+    ), patch("devx.harness.ssh_connections.SshConfig.from_uri"), patch(
         "devx.harness.remote_client.RemoteSessionClient"
     ) as client_cls:
         client_cls.return_value.get_session.return_value = None
@@ -158,3 +158,126 @@ def test_remote_attach_missing_session_exits_one():
 
     assert result.exit_code == 1
     assert "not found" in result.output
+
+
+def test_remote_list_resolves_saved_connection_name():
+    from devx.cli.app import app
+    from devx.harness.ssh_connections import SavedSSHConnection
+
+    saved = SavedSSHConnection(
+        id="prod",
+        name="prod",
+        host="prod.example.com",
+        port=2202,
+        username="deploy",
+        remote_path="/srv/app",
+        key_filename="C:/keys/prod",
+        known_hosts="C:/keys/known_hosts",
+        allow_unknown_host_keys=True,
+    )
+    backend = MagicMock()
+    with patch("devx.harness.ssh_backend.SshWorkspaceBackend", return_value=backend) as backend_cls, patch(
+        "devx.harness.ssh_connections.SavedConnectionsStore.get", return_value=saved
+    ) as get_conn, patch(
+        "devx.harness.ssh_connections.SshConfig.from_uri"
+    ) as from_uri, patch(
+        "devx.harness.remote_client.RemoteSessionClient"
+    ) as client_cls:
+        client_cls.return_value.list_sessions.return_value = []
+        result = CliRunner().invoke(app, ["remote", "list", "--remote", "prod"])
+
+    get_conn.assert_called_once_with("prod")
+    from_uri.assert_not_called()
+    assert result.exit_code == 0
+    cfg = backend_cls.call_args.args[0]
+    assert cfg.host == "prod.example.com"
+    assert cfg.port == 2202
+    assert cfg.username == "deploy"
+    assert cfg.remote_path == "/srv/app"
+    assert cfg.key_filename == "C:/keys/prod"
+    assert cfg.known_hosts == "C:/keys/known_hosts"
+    assert cfg.allow_unknown_host_keys is True
+
+
+def test_remote_launch_resolves_saved_connection_name():
+    from devx.cli.commands.remote import register_remote_commands
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock, patch
+
+    settings = SimpleNamespace(
+        remote_ssh="",
+        ssh_key_path="",
+        ssh_known_hosts="",
+        ssh_allow_unknown_keys=False,
+    )
+    load_settings = MagicMock(return_value=settings)
+    test_app = typer.Typer()
+    register_remote_commands(test_app, load_settings)
+
+    backend = MagicMock()
+    with patch("devx.harness.ssh_connections.resolve_ssh_config", return_value=MagicMock()) as resolve, patch(
+        "devx.harness.ssh_backend.SshWorkspaceBackend", return_value=backend
+    ), patch(
+        "devx.harness.remote_runner.launch_remote_session", return_value=("session-1", 4242)
+    ) as launch:
+        result = CliRunner().invoke(
+            test_app,
+            [
+                "remote",
+                "launch",
+                "do the thing",
+                "--remote",
+                "prod",
+                "--approve-all",
+                "--max-iterations",
+                "3",
+            ],
+        )
+
+    resolve.assert_called_once_with(
+        "prod",
+        key_filename=None,
+        known_hosts=None,
+        allow_unknown_host_keys=None,
+    )
+    assert result.exit_code == 0
+    assert "session-1" in result.output and "4242" in result.output
+    launch.assert_called_once_with(backend, "do the thing", approve_all=True, max_iterations=3)
+
+
+def test_remote_attach_resolves_saved_connection_name():
+    from devx.cli.commands.remote import register_remote_commands
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock, patch
+
+    settings = SimpleNamespace(
+        remote_ssh="",
+        ssh_key_path="",
+        ssh_known_hosts="",
+        ssh_allow_unknown_keys=False,
+    )
+    load_settings = MagicMock(return_value=settings)
+    test_app = typer.Typer()
+    register_remote_commands(test_app, load_settings)
+
+    backend = MagicMock()
+    session = MagicMock()
+    session.session_id = "abcdef123456"
+    session.status = "completed"
+    events = [{"type": "step", "data": {"n": 1}}]
+    client = MagicMock()
+    client.get_session.return_value = session
+    client.get_events.return_value = events
+
+    with patch("devx.harness.ssh_connections.resolve_ssh_config", return_value=MagicMock()), patch(
+        "devx.harness.ssh_backend.SshWorkspaceBackend", return_value=backend
+    ), patch(
+        "devx.harness.remote_client.RemoteSessionClient", return_value=client
+    ):
+        result = CliRunner().invoke(
+            test_app, ["remote", "attach", "abcdef123456", "--remote", "prod"]
+        )
+
+    assert result.exit_code == 0
+    assert "Attached to session abcdef12" in result.output
+    client.get_events.assert_called_once_with("abcdef123456")

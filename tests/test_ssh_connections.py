@@ -114,3 +114,81 @@ def test_test_connection_reports_failure(monkeypatch, tmp_path: Path):
     assert ok is False
     assert "Connection refused" in msg
     assert latency >= 0.0
+
+
+def test_resolve_ssh_config_uses_saved_connection_and_preserves_fields(monkeypatch):
+    from devx.harness.ssh_connections import resolve_ssh_config
+
+    saved = SavedSSHConnection(
+        id="prod",
+        name="prod",
+        host="prod.example.com",
+        port=2202,
+        username="deploy",
+        remote_path="/srv/app",
+        key_filename="C:/keys/prod",
+        known_hosts="C:/keys/known_hosts",
+        allow_unknown_host_keys=True,
+    )
+    monkeypatch.setattr(SavedConnectionsStore, "get", lambda self, conn_id: saved if conn_id == "prod" else None)
+
+    cfg = resolve_ssh_config(
+        "prod",
+        key_filename="C:/keys/global",
+        known_hosts="C:/keys/global_known_hosts",
+        allow_unknown_host_keys=False,
+    )
+
+    assert cfg.host == "prod.example.com"
+    assert cfg.port == 2202
+    assert cfg.username == "deploy"
+    assert cfg.remote_path == "/srv/app"
+    # Per-connection values win over global fallbacks.
+    assert cfg.key_filename == "C:/keys/prod"
+    assert cfg.known_hosts == "C:/keys/known_hosts"
+    assert cfg.allow_unknown_host_keys is True
+
+
+def test_resolve_ssh_config_applies_global_fallbacks_for_missing_saved_fields(monkeypatch):
+    from devx.harness.ssh_connections import resolve_ssh_config
+
+    saved = SavedSSHConnection(
+        id="lab",
+        name="lab",
+        host="lab.example.com",
+        username="ubuntu",
+        remote_path=".",
+    )
+    monkeypatch.setattr(SavedConnectionsStore, "get", lambda self, conn_id: saved if conn_id == "lab" else None)
+
+    cfg = resolve_ssh_config(
+        "lab",
+        key_filename="C:/keys/global",
+        known_hosts="C:/keys/known_hosts",
+        allow_unknown_host_keys=True,
+    )
+
+    assert cfg.key_filename == "C:/keys/global"
+    assert cfg.known_hosts == "C:/keys/known_hosts"
+    assert cfg.allow_unknown_host_keys is True
+
+
+def test_resolve_ssh_config_falls_back_to_uri(monkeypatch):
+    from devx.harness.ssh_connections import resolve_ssh_config
+
+    monkeypatch.setattr(SavedConnectionsStore, "get", lambda self, conn_id: None)
+
+    cfg = resolve_ssh_config(
+        "ssh://deploy@example.com:2222/srv/app",
+        key_filename="C:/keys/id_ed25519",
+        known_hosts="C:/keys/known_hosts",
+        allow_unknown_host_keys=True,
+    )
+
+    assert cfg.host == "example.com"
+    assert cfg.port == 2222
+    assert cfg.username == "deploy"
+    assert cfg.remote_path == "/srv/app"
+    assert cfg.key_filename == "C:/keys/id_ed25519"
+    assert cfg.known_hosts == "C:/keys/known_hosts"
+    assert cfg.allow_unknown_host_keys is True

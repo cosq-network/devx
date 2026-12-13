@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import threading
 import uuid
-from dataclasses import replace
 from pathlib import Path
 from typing import Any, TypedDict
 
@@ -199,17 +198,14 @@ def build_langgraph_supervisor(settings: Any, approvals: ApprovalManager, files:
     backend = None
     remote_ssh = getattr(settings, "remote_ssh", "")
     if remote_ssh:
-        from devx.harness.ssh_backend import SshConfig, SshWorkspaceBackend
-        ssh_cfg = SshConfig.from_uri(remote_ssh)
-        if getattr(settings, "ssh_key_path", ""):
-            ssh_cfg = replace(
-                ssh_cfg,
-                key_filename=settings.ssh_key_path,
-            )
-        ssh_cfg = replace(
-            ssh_cfg,
+        from devx.harness.ssh_backend import SshWorkspaceBackend
+        from devx.harness.ssh_connections import resolve_ssh_config
+
+        ssh_cfg = resolve_ssh_config(
+            remote_ssh,
+            key_filename=getattr(settings, "ssh_key_path", "") or None,
             known_hosts=getattr(settings, "ssh_known_hosts", "") or None,
-            allow_unknown_host_keys=getattr(settings, "ssh_allow_unknown_keys", False),
+            allow_unknown_host_keys=(getattr(settings, "ssh_allow_unknown_keys", False) or None),
         )
         backend = SshWorkspaceBackend(ssh_cfg)
 

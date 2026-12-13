@@ -687,7 +687,7 @@ class DevTUI(App):
         elif value.startswith("/remote launch "):
             self.actions.launch_remote_session(value.partition(" ")[2].strip())
         elif value == "/remote":
-            self._write("Usage: /remote connect <ssh-uri>, /remote disconnect, /remote sessions, /remote attach <id>, /remote launch <prompt>")
+            self._write("Usage: /remote connect <ssh-uri-or-name>, /remote disconnect, /remote sessions, /remote attach <id>, /remote launch <prompt>")
         elif value in {"/ssh", "/connections"}:
             self.action_open_ssh_manager()
         elif value == "/sync" or value.startswith("/sync "):

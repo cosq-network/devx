@@ -4,7 +4,7 @@ import json
 import os
 import time
 import uuid
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
@@ -59,6 +59,40 @@ class SavedSSHConnection:
             created_at=str(data.get("created_at") or datetime.now(UTC).isoformat()),
             updated_at=str(data.get("updated_at") or datetime.now(UTC).isoformat()),
         )
+
+
+def resolve_ssh_config(
+    target: str,
+    *,
+    key_filename: str | None = None,
+    known_hosts: str | None = None,
+    allow_unknown_host_keys: bool | None = None,
+) -> SshConfig:
+    """Resolve a saved connection name/ID or an SSH URI into an ``SshConfig``.
+
+    Saved connections keep their own stored auth/host-key settings. Global
+    fallbacks are applied only for fields the saved connection left unset.
+    URI targets receive the provided fallbacks (typically global settings).
+    """
+    saved = SavedConnectionsStore().get(target)
+    if saved is not None:
+        cfg = saved.to_ssh_config()
+        if key_filename and not cfg.key_filename:
+            cfg = replace(cfg, key_filename=key_filename)
+        if known_hosts and not cfg.known_hosts:
+            cfg = replace(cfg, known_hosts=known_hosts)
+        if allow_unknown_host_keys and not cfg.allow_unknown_host_keys:
+            cfg = replace(cfg, allow_unknown_host_keys=True)
+        return cfg
+
+    cfg = SshConfig.from_uri(target)
+    if key_filename:
+        cfg = replace(cfg, key_filename=key_filename)
+    if known_hosts:
+        cfg = replace(cfg, known_hosts=known_hosts)
+    if allow_unknown_host_keys:
+        cfg = replace(cfg, allow_unknown_host_keys=True)
+    return cfg
 
 
 class SavedConnectionsStore:

@@ -13,20 +13,20 @@ def register_remote_commands(app: typer.Typer, load_settings_fn: Callable[[], An
     app.add_typer(remote_app, name="remote")
 
     def _resolve_remote_backend(remote: str | None):
-        from devx.harness.ssh_backend import SshConfig, SshWorkspaceBackend
-        from devx.harness.ssh_connections import SavedConnectionsStore
+        from devx.harness.ssh_backend import SshWorkspaceBackend
+        from devx.harness.ssh_connections import resolve_ssh_config
 
-        if not remote:
-            settings = load_settings_fn()
-            remote = settings.remote_ssh
-        if not remote:
+        settings = load_settings_fn()
+        target = remote or getattr(settings, "remote_ssh", None)
+        if not target:
             typer.echo("Error: specify --remote <uri-or-name> or configure DEVX_REMOTE_SSH.")
             raise typer.Exit(1)
-        saved = SavedConnectionsStore().get(remote)
-        if saved:
-            cfg = saved.to_ssh_config()
-        else:
-            cfg = SshConfig.from_uri(remote)
+        cfg = resolve_ssh_config(
+            target,
+            key_filename=getattr(settings, "ssh_key_path", "") or None,
+            known_hosts=getattr(settings, "ssh_known_hosts", "") or None,
+            allow_unknown_host_keys=getattr(settings, "ssh_allow_unknown_keys", False) or None,
+        )
         return SshWorkspaceBackend(cfg)
 
     @remote_app.command(name="list")

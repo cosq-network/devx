@@ -203,8 +203,14 @@ class SSHConnectionManagerModal(ModalScreen[None]):
             item = ListItem(Label(f"{badge}{conn.name}"), id=f"item-{conn.id}")
             list_view.append(item)
 
-        if self.connections:
-            self._select_connection(self.connections[0])
+        if not self.connections:
+            self.selected_conn = None
+            self.query_one("#details-text", Static).update("No saved SSH connections. Use New to add one.")
+            return
+
+        selected_id = self.selected_conn.id if self.selected_conn is not None else None
+        next_conn = next((c for c in self.connections if c.id == selected_id), self.connections[0])
+        self._select_connection(next_conn)
 
     def _select_connection(self, conn: SavedSSHConnection) -> None:
         self.selected_conn = conn
@@ -244,8 +250,10 @@ class SSHConnectionManagerModal(ModalScreen[None]):
             self.store.delete(self.selected_conn.id)
             self._refresh_connections()
         elif btn_id == "btn-connect" and self.selected_conn:
-            uri = self.selected_conn.to_uri()
-            self.app_ref.actions.connect_remote(uri)
+            # Pass the saved connection id so connect_remote resolves the full
+            # stored config (key/known_hosts/allow_unknown_host_keys) instead of
+            # losing per-connection settings via a bare URI.
+            self.app_ref.actions.connect_remote(self.selected_conn.id)
             self._refresh_connections()
             self.dismiss()
         elif btn_id == "btn-disconnect":

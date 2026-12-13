@@ -4,7 +4,6 @@ import json
 import logging
 import sys
 import uuid
-from dataclasses import replace
 from pathlib import Path
 
 try:
@@ -141,17 +140,16 @@ if typer is not None:
         if remote and container:
             raise typer.BadParameter("Cannot specify both --remote and --container")  # type: ignore[attr-defined]
         if remote:
-            from devx.harness.ssh_backend import SshConfig, SshWorkspaceBackend
+            from devx.harness.ssh_backend import SshWorkspaceBackend
+            from devx.harness.ssh_connections import resolve_ssh_config
 
             settings = _load_settings()
-            ssh_cfg = SshConfig.from_uri(remote)
-            if settings.ssh_key_path or settings.ssh_known_hosts or settings.ssh_allow_unknown_keys:
-                ssh_cfg = replace(
-                    ssh_cfg,
-                    key_filename=settings.ssh_key_path or ssh_cfg.key_filename,
-                    known_hosts=settings.ssh_known_hosts or None,
-                    allow_unknown_host_keys=settings.ssh_allow_unknown_keys,
-                )
+            ssh_cfg = resolve_ssh_config(
+                remote,
+                key_filename=settings.ssh_key_path or None,
+                known_hosts=settings.ssh_known_hosts or None,
+                allow_unknown_host_keys=settings.ssh_allow_unknown_keys or None,
+            )
             return SshWorkspaceBackend(ssh_cfg)
         if container:
             from devx.harness.container_backend import ContainerConfig, ContainerWorkspaceBackend
@@ -211,13 +209,14 @@ if typer is not None:
         configure_tracing(settings)
         backend = None
         if getattr(settings, "remote_ssh", ""):
-            from devx.harness.ssh_backend import SshConfig, SshWorkspaceBackend
-            ssh_cfg = SshConfig.from_uri(settings.remote_ssh)
-            ssh_cfg = replace(
-                ssh_cfg,
-                key_filename=settings.ssh_key_path or ssh_cfg.key_filename,
+            from devx.harness.ssh_backend import SshWorkspaceBackend
+            from devx.harness.ssh_connections import resolve_ssh_config
+
+            ssh_cfg = resolve_ssh_config(
+                settings.remote_ssh,
+                key_filename=settings.ssh_key_path or None,
                 known_hosts=settings.ssh_known_hosts or None,
-                allow_unknown_host_keys=settings.ssh_allow_unknown_keys,
+                allow_unknown_host_keys=(settings.ssh_allow_unknown_keys or None),
             )
             backend = SshWorkspaceBackend(ssh_cfg)
         elif getattr(settings, "container", ""):
@@ -468,20 +467,19 @@ if typer is not None:
         and authentication, the remote path, writability, git, and virtualenv.
         """
         if remote:
-            from devx.harness.ssh_backend import SshConfig, preflight_remote
+            from devx.harness.ssh_backend import preflight_remote
+            from devx.harness.ssh_connections import resolve_ssh_config
 
             try:
-                ssh_cfg = SshConfig.from_uri(remote)
-            except ValueError as exc:
-                raise typer.BadParameter(f"Invalid remote URI: {exc}") from exc  # type: ignore[attr-defined]
-            settings = Settings.load()
-            if ssh_key or settings.ssh_known_hosts or settings.ssh_allow_unknown_keys or accept_new_keys:
-                ssh_cfg = replace(
-                    ssh_cfg,
-                    key_filename=ssh_key or settings.ssh_key_path or ssh_cfg.key_filename,
+                settings = Settings.load()
+                ssh_cfg = resolve_ssh_config(
+                    remote,
+                    key_filename=ssh_key or settings.ssh_key_path or None,
                     known_hosts=settings.ssh_known_hosts or None,
-                    allow_unknown_host_keys=settings.ssh_allow_unknown_keys or accept_new_keys,
+                    allow_unknown_host_keys=(settings.ssh_allow_unknown_keys or accept_new_keys) or None,
                 )
+            except ValueError as exc:
+                raise typer.BadParameter(f"Invalid remote URI or connection name: {exc}") from exc  # type: ignore[attr-defined]
             report = preflight_remote(ssh_cfg)
             if json_output:
                 print(json.dumps(report))
