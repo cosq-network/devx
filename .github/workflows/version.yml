@@ -28,12 +28,17 @@ jobs:
       is_release: ${{ steps.set_version.outputs.is_release }}
     steps:
       - name: Validate RELEASE_PAT secret for release branches
-        if: ${{ (github.ref_name == 'develop' || startsWith(github.ref_name, 'release/') || startsWith(github.ref_name, 'hotfix/')) && !secrets.RELEASE_PAT }}
+        env:
+          RELEASE_PAT: ${{ secrets.RELEASE_PAT }}
+          VERSION_BRANCH: ${{ inputs.branch || github.ref_name }}
         run: |
-          echo "ERROR: RELEASE_PAT secret is required for pushing version commits and tags to ${{ github.ref_name }}"
-          exit 1
+          if [[ "$VERSION_BRANCH" == develop || "$VERSION_BRANCH" == release/* || "$VERSION_BRANCH" == hotfix/* ]] && [[ -z "$RELEASE_PAT" ]]; then
+            echo "ERROR: RELEASE_PAT secret is required for pushing version commits and tags to $VERSION_BRANCH"
+            exit 1
+          fi
       - uses: actions/checkout@v4
         with:
+          ref: ${{ inputs.branch || github.ref }}
           fetch-depth: 0
           token: ${{ secrets.RELEASE_PAT || secrets.GITHUB_TOKEN }}
       - uses: actions/setup-python@v5
@@ -44,7 +49,8 @@ jobs:
         env:
           VERSION_BRANCH: ${{ inputs.branch || github.ref_name }}
         run: |
-          python scripts/version.py --branch "$VERSION_BRANCH" --write
+          VERSION="$(python scripts/version.py --branch "$VERSION_BRANCH" --write)"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           # Determine if this is a release branch
           if [[ "$VERSION_BRANCH" == release/* ]] || [[ "$VERSION_BRANCH" == hotfix/* ]]; then
             echo "is_release=true" >> $GITHUB_OUTPUT
@@ -59,8 +65,8 @@ jobs:
           if git diff --cached --quiet; then
             echo "Version is already current"
           else
-            git commit -m "chore: sync version for ${GITHUB_REF_NAME}"
-            git push
+            git commit -m "chore: sync version for ${VERSION_BRANCH}"
+            git push origin "HEAD:${VERSION_BRANCH}"
 
   tag:
     needs: version

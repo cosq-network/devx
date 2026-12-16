@@ -49,6 +49,17 @@ HELP_TOPICS = {
         "/session export <path>  Export the current session.\n"
         "/session import <path>  Import a session."
     ),
+    "remote": (
+        "REMOTE WORKSPACES AND DIAGNOSIS\n"
+        "/remote connect <target>  Connect by saved SSH name or URI.\n"
+        "/remote disconnect       Return to the local workspace.\n"
+        "/remote sessions         List detached sessions on the SSH host.\n"
+        "/remote launch <prompt>  Launch a detached agent session remotely.\n"
+        "/remote attach <id>      Show events from a remote session.\n"
+        "/infra-diagnose          Run individually approved Linux host checks.\n"
+        "/infra-diagnose --include-configs  Also request approval for sensitive config reads.\n"
+        "Connect first. Diagnosis supports Ubuntu, Debian, and Amazon Linux with systemd."
+    ),
     "mode": (
         "MODE\n"
         "/mode                   Show active operational mode.\n"
@@ -82,7 +93,7 @@ QUICK_START_HELP = (
     "First run: /setup    Change settings later: /setup\n"
     "\n"
     "COMMANDS\n"
-    "/help [topic]         Show help or: setup, auth, provider, model, session, mode, shortcuts.\n"
+        "/help [topic]         Show help or: setup, auth, provider, model, session, remote, mode, shortcuts.\n"
     "/setup                 Configure provider and coding model.\n/auth login openrouter Sign in to OpenRouter with OAuth PKCE.\n"
     "/provider              List or select a provider.\n"
     "/model                 Select a curated coding model.\n"
@@ -102,6 +113,10 @@ QUICK_START_HELP = (
     "/design [flow|class|seq] Synthesize Mermaid architecture diagram.\n"
     "/adr <title>           Create an Architectural Decision Record.\n"
     "/test [impact|flaky]   Run selective tests or probe flakiness.\n"
+    "/remote connect TARGET Connect an SSH workspace; /help remote for remote sessions.\n"
+    "/infra-diagnose        Diagnose a connected Linux host with per-check approval.\n"
+    "/ssh                   Open saved SSH connection management.\n"
+    "/sync [path]           Synchronize files with the connected SSH workspace.\n"
     "/cancel                 Cancel a running task.\n"
     "/exit                  Quit the TUI.\n"
     "\n"

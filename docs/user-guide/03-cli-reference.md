@@ -11,23 +11,28 @@
 | [`devx`](#1-devx-default-entrypoint) | Start the interactive TUI if no subcommand is given |
 | [`devx ask`](#2-devx-ask) | Execute a coding or research task autonomously |
 | [`devx init`](#3-devx-init) | Initialize project configuration and provider credentials |
-| [`devx tui`](#4-devx-tui) | Explicitly launch the interactive Terminal User Interface |
-| [`devx session`](#5-devx-session--devx-sessions) | Manage saved sessions, event logs, and the Dead Letter Queue |
-| [`devx changes`](#6-devx-changes) | Inspect, accept, or reject journaled file changes |
-| [`devx verify`](#7-devx-verify) | Verify workspace integrity and detect drift against journal hashes |
-| [`devx scan-secrets`](#8-devx-scan-secrets) | Scan workspace or specific paths for leaked credentials |
-| [`devx report`](#9-devx-report) | Generate PR-ready Markdown / JSON summary of a session or run |
-| [`devx usage`](#10-devx-usage) | View itemized token consumption and estimated USD spend |
-| [`devx audit`](#11-devx-audit) | Export audit trail containing events, changes, and approvals |
-| [`devx doctor`](#12-devx-doctor) | Run local environment checks or remote SSH preflight diagnostics |
-| [`devx health`](#13-devx-health) | Check component health, database integrity, and provider latencies |
-| [`devx index`](#14-devx-index) | Build or watch local semantic search embeddings |
-| [`devx metrics`](#15-devx-metrics) | Export Prometheus or JSON observability metrics |
-| [`devx lab`](#16-devx-lab) | Spin up disposable remote workspace containers |
-| [`devx team`](#17-devx-team) | Coordinate multi-agent team manifests and shared workspaces |
-| [`devx review`](#18-devx-review) | Automated multi-perspective code review with local static analysis |
-| [`devx design`](#19-devx-design) | Codebase topology, Mermaid diagrams, ADRs, and symbol research |
-| [`devx test`](#20-devx-test) | Test-Impact Analysis (TIA), flakiness probing, and integration tests |
+| [`devx auth`](#4-devx-auth) | Sign in to supported OAuth providers and inspect or remove auth state |
+| [`devx tui`](#5-devx-tui) | Explicitly launch the interactive Terminal User Interface |
+| [`devx session`](#6-devx-session--devx-sessions) | Manage saved sessions, event logs, and the Dead Letter Queue |
+| [`devx changes`](#7-devx-changes) | Inspect, accept, or reject journaled file changes |
+| [`devx verify`](#8-devx-verify) | Verify workspace integrity and detect drift against journal hashes |
+| [`devx scan-secrets`](#9-devx-scan-secrets) | Scan workspace or specific paths for leaked credentials |
+| [`devx report`](#10-devx-report) | Generate PR-ready Markdown / JSON summary of a session or run |
+| [`devx usage`](#11-devx-usage) | View itemized token consumption and estimated USD spend |
+| [`devx audit`](#12-devx-audit) | Export audit trail containing events, changes, and approvals |
+| [`devx doctor`](#13-devx-doctor) | Run local environment checks or remote SSH preflight diagnostics |
+| [`devx health`](#14-devx-health) | Check component health, database integrity, and provider latencies |
+| [`devx index`](#15-devx-index) | Build or watch local semantic search embeddings |
+| [`devx metrics`](#16-devx-metrics) | Export Prometheus or JSON observability metrics |
+| [`devx lab`](#17-devx-lab) | Spin up disposable remote workspace containers |
+| [`devx team`](#18-devx-team) | Coordinate multi-agent team manifests and shared workspaces |
+| [`devx review`](#19-devx-review) | Automated multi-perspective code review with local static analysis |
+| [`devx design`](#20-devx-design) | Codebase topology, Mermaid diagrams, ADRs, and symbol research |
+| [`devx test`](#21-devx-test) | Test-Impact Analysis (TIA), flakiness probing, and integration tests |
+| [`devx ssh`](#22-devx-ssh) | Save, test, list, and remove SSH connections |
+| [`devx remote`](#23-devx-remote) | Launch, list, and attach to detached sessions on an SSH host |
+| [`devx infra-diagnose`](#24-devx-infra-diagnose) | Run approval-gated Linux host and service checks over SSH |
+| [`devx reset`](#25-devx-reset) | Remove selected project, global, session, or cache state |
 
 ---
 
@@ -117,9 +122,7 @@ devx init [OPTIONS]
 ```
 
 ### Options
-- `-p, --provider <name>`: LLM provider (`openai`, `openrouter`, `anthropic`, `ollama`).  
-  
-   *Note: Google and Azure have been removed from the curated provider list. If you require these providers, you can configure them via environment variables (`DEVX_PROVIDER=google` or `DEVX_PROVIDER=azure`) or by directly editing `~/.devx/config.json`.*
+- `-p, --provider <name>`: Runtime provider (`openai`, `openrouter`, `anthropic`, `gemini`, `google`, `ollama`, `baseten`). See [Getting Started: Supported Providers](01-getting-started.md#supported-providers) for provider setup and package requirements. Azure OpenAI is not supported by the current runtime.
 - `-m, --model <id>`: Coding model identifier (e.g. `gpt-4o`, `claude-3-7-sonnet`, `openrouter/free`).
 - `-k, --api-key <key>`: Provider API key.
 - `-u, --base-url <url>`: Custom API base URL endpoint.
@@ -529,6 +532,94 @@ devx test flaky tests/test_calc.py --runs 5
 # Run integration tests
 devx test integration
 ```
+
+---
+
+## 22. `devx ssh`
+
+Manage saved SSH targets. Connections are stored in
+`~/.devx/connections.json` (or the path configured by
+`DEVX_CONNECTIONS_JSON`). A saved name can be used anywhere a command accepts
+`--remote`.
+
+```bash
+devx ssh add prod server.example.com --user ubuntu --key ~/.ssh/id_ed25519 --path /srv/app
+devx ssh test prod
+devx ssh list
+devx ssh remove prod
+```
+
+`ssh add` accepts `--port` (default `22`), `--user` (default `root`), `--path`
+(remote workspace directory, default `.`), and `--key` (private-key path).
+SSH host keys are verified against known-hosts settings. See
+[Workspace Backends](05-workspace-backends.md) for URI formats, SSH config
+aliases, authentication, and host-key behavior.
+
+---
+
+## 23. `devx remote`
+
+Launch and manage detached agent sessions on an SSH host. Unlike
+`devx ask --remote`, which runs the agent locally against a remote workspace,
+`devx remote launch` starts the daemon on the remote host. Python 3 must be
+available there.
+
+```bash
+devx remote launch --remote prod "Review the service and identify failing tests"
+devx remote list --remote prod
+devx remote attach SESSION_ID --remote prod
+```
+
+`launch` supports `--max-iterations` (default `8`). `--approve-all` lets the
+detached agent approve its actions without interactive review; use it only for
+a trusted, isolated host and workspace. Remote metadata, events, approvals,
+and logs are written on the host under `~/.devx/remote_runs`; treat them as
+sensitive.
+
+---
+
+## 24. `devx infra-diagnose`
+
+Run guided, read-only host and service diagnostics over SSH. Supported hosts
+are Ubuntu, Debian, and Amazon Linux with systemd. Each operation requires an
+individual interactive approval; the CLI fails closed without a terminal.
+
+```bash
+devx infra-diagnose --remote prod
+devx infra-diagnose --remote prod --include-configs
+devx infra-diagnose --remote prod --fix
+```
+
+Checks cover host capacity, memory, load, failed units, networking and ports,
+nginx, Docker, Gitea, Certbot, and an explicitly approved journal excerpt.
+`--include-configs` offers additional individually approved configuration
+reads. If a fixed check needs root privileges, devx first tries the SSH
+account, then asks separately before retrying that exact operation with
+noninteractive `sudo -n`; no sudo password is requested or stored. `--fix`
+offers only an nginx reload after configuration validation passes, with
+separate approval and a post-reload status check. It does not install or
+upgrade packages, reboot, or change firewall settings.
+
+---
+
+## 25. `devx reset`
+
+Remove devx configuration or generated state. Without a scope flag, `reset`
+defaults to `--all`. It asks for confirmation unless `--force` or `--yes` is
+provided. Review the scope carefully because reset removes data.
+
+```bash
+devx reset --project    # Remove project .devx configuration
+devx reset --global     # Remove global config, credentials, sessions, and knowledge graph
+devx reset --sessions   # Remove only saved session history
+devx reset --cache      # Remove semantic cache and downloaded embedding models
+devx reset --all        # Remove all supported devx state
+```
+
+Scopes are mutually exclusive. `--yes` assumes yes for prompts and is useful
+for automation; `--force` also skips confirmation. Project reset removes only
+the project's `.devx/` directory and preserves `.env`. Global reset removes
+global credentials as well as global configuration and session state.
 
 ---
 

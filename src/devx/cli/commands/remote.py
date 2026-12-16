@@ -30,7 +30,7 @@ def register_remote_commands(app: typer.Typer, load_settings_fn: Callable[[], An
         return SshWorkspaceBackend(cfg)
 
     @remote_app.command(name="list")
-    def remote_list(remote: str | None = typer.Option(None, "--remote", "-r")) -> None:  # type: ignore[attr-defined]
+    def remote_list(remote: str | None = typer.Option(None, "--remote", "-r", help="SSH URI or saved connection name")) -> None:  # type: ignore[attr-defined]
         """List sessions running on remote VPS."""
         from devx.harness.remote_client import RemoteSessionClient
 
@@ -51,11 +51,11 @@ def register_remote_commands(app: typer.Typer, load_settings_fn: Callable[[], An
     @remote_app.command(name="launch")
     def remote_launch(
         prompt: str,
-        remote: str | None = typer.Option(None, "--remote", "-r"),  # type: ignore[attr-defined]
-        approve_all: bool = typer.Option(False, "--approve-all"),  # type: ignore[attr-defined]
-        max_iterations: int = typer.Option(8, "--max-iterations"),  # type: ignore[attr-defined]
+        remote: str | None = typer.Option(None, "--remote", "-r", help="SSH URI or saved connection name"),  # type: ignore[attr-defined]
+        approve_all: bool = typer.Option(False, "--approve-all", help="Auto-approve remote actions; use only on a trusted isolated host"),  # type: ignore[attr-defined]
+        max_iterations: int = typer.Option(8, "--max-iterations", help="Maximum agent iterations (default: 8)"),  # type: ignore[attr-defined]
     ) -> None:
-        """Launch a detached autonomous session on remote VPS."""
+        """Launch a detached agent session on an SSH host (Python 3 required there)."""
         from devx.harness.remote_runner import launch_remote_session
 
         backend = _resolve_remote_backend(remote)
@@ -65,7 +65,7 @@ def register_remote_commands(app: typer.Typer, load_settings_fn: Callable[[], An
     @remote_app.command(name="attach")
     def remote_attach(
         session_id: str,
-        remote: str | None = typer.Option(None, "--remote", "-r"),  # type: ignore[attr-defined]
+        remote: str | None = typer.Option(None, "--remote", "-r", help="SSH URI or saved connection name"),  # type: ignore[attr-defined]
     ) -> None:
         """Attach to a remote session and display progress/events."""
         from devx.harness.remote_client import InvalidRemoteSessionId, RemoteSessionClient

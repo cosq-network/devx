@@ -23,12 +23,20 @@ def main() -> None:
 
 
 if typer is not None:
-    app = typer.Typer(name="devx", help="devx - local-first AI coding agent")  # type: ignore[attr-defined]
+    app = typer.Typer(  # type: ignore[attr-defined]
+        name="devx",
+        help=(
+            "devx - local-first, approval-gated AI coding agent.\n\n"
+            "Quick start: devx init, then devx ask PROMPT or devx tui. "
+            "Run devx COMMAND --help for command options. See docs/user-guide.md "
+            "for setup, workflows, safety, and feature guides."
+        ),
+    )
 
     _RESET_PROMPTS = {
-        "all": "This will reset ALL devx configurations and caches.\n  - ~/.devx/ (config, config.env, sessions.db)\n  - ~/.cache/devx/ (embedding models)\n  - Project .devx/ and .env (if in workspace)\n\nAre you sure? [y/N]: ",
-        "global": "This will reset global config and sessions.\n  - ~/.devx/config.json, config.env and sessions.db\n\nAre you sure? [y/N]: ",
-        "project": "This will reset project config (.devx/ and .env).\n  - Keeps global config intact.\n\nAre you sure? [y/N]: ",
+        "all": "This will reset ALL devx configuration and generated state.\n  - ~/.devx/ configuration, credentials, sessions, knowledge graph and cache database\n  - ~/.cache/devx/ downloaded embedding models\n  - Project .devx/ configuration (workspace .env is preserved)\n\nAre you sure? [y/N]: ",
+        "global": "This will reset global config, credentials, sessions and knowledge graph.\n  - ~/.devx/config.json, config.env, sessions.db and knowledge_graph.db\n\nAre you sure? [y/N]: ",
+        "project": "This will reset project configuration (.devx/).\n  - Workspace .env and global config are preserved.\n\nAre you sure? [y/N]: ",
         "cache": "This will reset cache and embedding models.\n  - ~/.cache/devx/ (ONNX models)\n  - ~/.devx/cache.db\n\nAre you sure? [y/N]: ",
         "sessions": "This will reset only the session database.\n  - ~/.devx/sessions.db\n\nAre you sure? [y/N]: ",
     }
@@ -518,6 +526,56 @@ if typer is not None:
         else:
             print(f"workspace: {settings.workspace}\nprovider: {settings.provider}\nmodel: {settings.model}\noptional: {optional}\nstatus: ok")
 
+    @app.command("infra-diagnose")
+    def infra_diagnose(
+        remote: str = typer.Option(..., "--remote", "-r", help="SSH target or saved connection"),  # type: ignore[attr-defined]
+        include_configs: bool = typer.Option(False, "--include-configs", help="Offer individually approved reads of sensitive service configuration"),  # type: ignore[attr-defined]
+        fix: bool = typer.Option(False, "--fix", help="Offer a separately approved nginx reload after nginx -t passes, then verify status"),  # type: ignore[attr-defined]
+    ) -> None:
+        """Diagnose Ubuntu, Debian, or Amazon Linux hosts over SSH.
+
+        Checks are read-only by default and individually approved. Sensitive
+        reads and any sudo -n retry require separate, operation-specific approval.
+        See docs/user-guide/03-cli-reference.md for covered checks and limits.
+        """
+        if not _is_interactive_tty():
+            raise typer.BadParameter("infra-diagnose requires an interactive terminal so each remote access request can be approved.")  # type: ignore[attr-defined]
+        from devx.harness.ssh_backend import SshWorkspaceBackend
+        from devx.harness.ssh_connections import resolve_ssh_config
+        from devx.harness.remote_diagnostics import reload_nginx, run_remote_diagnostics
+        from devx.harness.runtime import CancellationToken
+
+        settings = _load_settings()
+        cfg = resolve_ssh_config(
+            remote,
+            key_filename=settings.ssh_key_path or None,
+            known_hosts=settings.ssh_known_hosts or None,
+            allow_unknown_host_keys=settings.ssh_allow_unknown_keys or None,
+        )
+        backend = SshWorkspaceBackend(cfg)
+
+        def approve(reason: str, target: str) -> bool:
+            typer.echo(f"\nRemote access request: {reason}\nExact operation: {target}\nScope: this operation only. It may expose sensitive values depending on the resource. Declining skips it.")
+            try:
+                answer = input("Allow this request on the connected host? [y/N] ")
+            except (EOFError, KeyboardInterrupt):
+                return False
+            return answer.strip().lower() in {"y", "yes"}
+
+        try:
+            cancellation = CancellationToken()
+            results = run_remote_diagnostics(backend, approve, include_configs=include_configs, cancellation=cancellation)
+            for item in results:
+                typer.echo(f"[{item['status']}] {item['check']}: {item['detail']}")
+            nginx_validation = next((item for item in results if item["check"] == "nginx validation"), None)
+            if fix and nginx_validation and nginx_validation["status"] == "ok":
+                repair = reload_nginx(backend, approve, cancellation=cancellation)
+                typer.echo(f"[{repair['status']}] nginx reload: {repair['detail']}")
+            elif fix:
+                typer.echo("[skipped] nginx reload: nginx configuration validation did not pass or was not approved")
+        finally:
+            backend.close()
+
     from devx.cli.commands.health import register_health_command
     register_health_command(app)
 
@@ -611,7 +669,7 @@ if typer is not None:
 
     @app.command()
     def init(
-        provider: str | None = typer.Option(None, "--provider", "-p", help="LLM provider (openai, anthropic, gemini, ollama, openrouter, baseten)"),
+        provider: str | None = typer.Option(None, "--provider", "-p", help="Runtime provider (openai, anthropic, gemini/google, ollama, openrouter, baseten)"),
         model: str | None = typer.Option(None, "--model", "-m", help="Model name"),
         api_key: str | None = typer.Option(None, "--api-key", "-k", help="API key"),
         base_url: str | None = typer.Option(None, "--base-url", "-u", help="Base URL for API"),

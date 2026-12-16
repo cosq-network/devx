@@ -54,7 +54,7 @@ pipx install "devx-coding-agent[all]"
 # Option B: Clone & editable development mode (for contributors)
 git clone https://github.com/cosq-network/devx.git
 cd devx
-pip install -e ".[all]"
+pip install -e ".[agent,tui,cli,ssh,dev]"
 ```
 
 ### Step 2: Initialize Your Workspace
@@ -66,7 +66,7 @@ cd /path/to/your/project
 devx init
 ```
 
-The full-screen TUI wizard will guide you through picking your LLM provider (OpenRouter, OpenAI, Anthropic, Google, Azure, Baseten, Ollama), selecting an agent-ready coding model, entering your API key, and toggling local embeddings.
+The full-screen TUI wizard guides you through selecting a configured provider and model, entering an API key, and enabling local embeddings. See [Getting Started: Supported Providers](user-guide/01-getting-started.md#supported-providers) for provider-specific setup, required client packages, and the current Azure limitation.
 
 *For automated CI / container setups, use non-interactive mode:*
 ```bash
@@ -113,6 +113,19 @@ devx ask --session feature-auth "add rate limiting to the token endpoint"
 
 # Remote server development over SSH
 devx ask "fix healthcheck in @app.py" --remote dev-box:/srv/app
+
+# Save and test an SSH target, then use it for tasks
+devx ssh add prod server.example.com --user ubuntu --key ~/.ssh/id_ed25519 --path /srv/app
+devx ssh test prod
+devx ask --remote prod "inspect the deployment and explain its health checks"
+
+# Launch and follow a detached agent session on that host
+devx remote launch --remote prod "review the service and identify failing tests"
+devx remote list --remote prod
+devx remote attach SESSION_ID --remote prod
+
+# Permission-gated Linux host diagnosis
+devx infra-diagnose --remote prod
 
 # Docker container development (zero bind mounts required)
 devx ask "run pytest" --container container://devx-lab-8f12a3bc/config/repo
@@ -167,6 +180,10 @@ devx usage --run 4f2a1c --markdown
 | `/session` | List or switch active sessions |
 | `/cancel` | Cancel an active agent run immediately |
 | `/remote connect <uri-or-name>` | Switch to a remote SSH workspace — a saved connection name/ID or a bare URI |
+| `/remote launch <prompt>` | Start a detached agent session on the connected SSH host |
+| `/remote sessions` / `/remote attach <id>` | List or inspect detached remote sessions |
+| `/infra-diagnose [--include-configs]` | Run approved Linux host/service checks over SSH |
+| `/ssh` | Manage saved SSH connections |
 | **Ctrl+C** *(single)* | Cancel active run / copy transcript when idle |
 | **Ctrl+C** *(twice)* | Quit the TUI |
 | **Ctrl+Q** | Quit the TUI with remote backend cleanup |

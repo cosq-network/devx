@@ -29,5 +29,3 @@ jobs:
         run: python -m pip install -c constraints.txt -e ".[dev,cli,tui,agent]"
       - name: Run security scan
         uses: ./.github/actions/security-scan
-        with:
-          python-version: '3.12'

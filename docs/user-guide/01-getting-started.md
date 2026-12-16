@@ -124,35 +124,71 @@ devx init
 
 Running `devx init` in an interactive terminal opens the full-screen centered setup wizard:
 
-1. **Select Provider**: Choose from curated options:
-   - **OpenRouter**: Access to top models, including free community models (`openrouter/free`). You can sign in with `devx auth login openrouter` (OAuth PKCE).
-   - **OpenAI**: GPT-4.1, GPT-4o, GPT-4o-mini, o3-mini.
-   - **Anthropic**: Claude 3.5 Sonnet, Claude 3.7 Sonnet.
-   - **Ollama**: Free local models (`llama3.1:8b`, `qwen2.5-coder`).
-   
-   *Note: Google and Azure providers have been removed from the curated list. If you need these providers, you can configure them via environment variables or edit `~/.devx/config.json` directly.*
+1. **Select Provider and model** from the curated setup list.
+2. **Enter the API key** in the masked input. OpenRouter also supports the browser sign-in command below.
+3. **Set a base URL** when using a custom OpenAI-compatible endpoint or a local Ollama server.
+4. **Choose whether to enable local embeddings** for semantic code search.
 
-2. **Select Coding Model**: Filtered to models specifically evaluated for code generation and tool calling.
+### Supported Providers
 
-3. **Configure API Key**: Masked input dialog (never displayed in plain text or echoed to transcript).
+The runtime currently registers OpenAI, Anthropic, Gemini (also named `google`),
+OpenRouter, Baseten, and Ollama. LiteLLM, vLLM, and other services that implement
+the OpenAI chat-completions API can be configured through the `openai` provider
+with a custom base URL.
 
-4. **Base URL**: Set automatically for standard providers, or customized for proxy servers / local Ollama (`http://localhost:11434/v1`).
+| Provider | Setup and notes |
+|---|---|
+| OpenAI | `devx init --provider openai --model MODEL_ID --api-key "$OPENAI_API_KEY" -y` |
+| Anthropic | Install `langchain-anthropic` if it is not already installed, then run `devx init --provider anthropic --model MODEL_ID --api-key "$ANTHROPIC_API_KEY" -y`. |
+| Gemini / Google | Install `langchain-google-genai`, then run `devx init --provider gemini --model MODEL_ID --api-key "$GEMINI_API_KEY" -y`. The provider name `google` is also accepted. |
+| OpenRouter | Sign in with `devx auth login openrouter`, then run `devx init --provider openrouter --model MODEL_ID -y`; or supply `--api-key "$OPENROUTER_API_KEY"`. OpenRouter uses `https://openrouter.ai/api/v1`. |
+| Baseten | Run `devx init --provider baseten --model MODEL_ID --base-url https://inference.baseten.co/v1 --api-key "$BASETEN_API_KEY" -y`. Dedicated deployments use the deployment URL as the base URL. |
+| Ollama | Start Ollama and pull a model, then run `devx init --provider ollama --model OLLAMA_MODEL --base-url http://localhost:11434/v1 -y`. An API key is generally not required. |
+| LiteLLM, vLLM, or another OpenAI-compatible service | Run `devx init --provider openai --model MODEL_ID --base-url https://your-server.example/v1 --api-key "$YOUR_API_KEY" -y`. Use your server's actual endpoint and key requirements. |
 
-5. **Local Embeddings**: Toggle local ONNX embeddings for semantic codebase search.
+Use model identifiers supported by your provider. For agent tasks, choose a
+model and endpoint that support tool/function calling. The `all` extra installs
+the runtime clients for OpenAI, Anthropic, Gemini, and the OpenAI-compatible
+providers:
+
+```bash
+python -m pip install -e ".[all]"
+```
+
+In these examples, replace `MODEL_ID`, `OLLAMA_MODEL`, and the example API-key
+environment variables with your own values before running the commands.
+The examples use Bash-style environment-variable syntax. In Windows
+PowerShell, set and reference the key like this:
+
+```powershell
+$env:OPENAI_API_KEY = "your-key"
+devx init --provider openai --model MODEL_ID --api-key $env:OPENAI_API_KEY -y
+```
+
+For an interactive setup, run `devx init` without flags; the wizard accepts the
+key in a masked field.
+
+**Azure OpenAI is not currently supported by the runtime.** Although an older
+`devx init` help string and some configuration tables list `azure`, there is no
+registered Azure provider, so `--provider azure` will fail when devx creates the
+model. Use a supported OpenAI-compatible endpoint only when it implements the
+API expected by `ChatOpenAI`; Azure deployment and API-version handling are not
+implemented.
+
+Keep provider keys out of tracked files. `devx init` stores workspace settings
+in `.devx/config.json` and credentials in `.env`; ensure `.env` is ignored by
+Git. To configure a user-wide provider, use `devx init --global-only`.
 
 ### Non-Interactive / Scripted Initialization
 
 For automated container startup, devcontainers, or CI runners, pass `--non-interactive` (`-y`):
 
 ```bash
-# OpenAI Setup
-devx init --provider openai --model gpt-4o --api-key "$OPENAI_API_KEY" -y
+# OpenAI example; substitute your own current model ID and key.
+devx init --provider openai --model MODEL_ID --api-key "$OPENAI_API_KEY" -y
 
-# Zero-Cost Setup with OpenRouter's 200k Context Free Model
-devx init --provider openrouter --model openrouter/free --api-key "$OPENROUTER_API_KEY" -y
-
-# Local Ollama Setup (requires no API key)
-devx init --provider ollama --model qwen2.5-coder --base-url http://localhost:11434/v1 -y
+# Local Ollama example (no API key for a typical local installation).
+devx init --provider ollama --model OLLAMA_MODEL --base-url http://localhost:11434/v1 -y
 ```
 
 ### Global Configuration Mode (New)

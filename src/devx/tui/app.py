@@ -363,6 +363,9 @@ class DevTUI(App):
         self.request_quit_confirmation()
 
     def action_cancel(self) -> None:
+        diagnostic_cancel = getattr(self, "_infra_diagnose_cancellation", None)
+        if diagnostic_cancel is not None:
+            diagnostic_cancel.cancel()
         self.actions.cancel_run()
 
     def action_open_ssh_manager(self) -> None:
@@ -570,6 +573,63 @@ class DevTUI(App):
             # Fallback for when RichLog is not available
             pass
 
+    def _start_infra_diagnose(self, include_configs: bool = False) -> None:
+        """Run the shared remote diagnostic service with per-operation approvals."""
+        backend = self._remote_backend
+        if backend is None:
+            self._write("Connect an SSH workspace first with /remote connect <target>.")
+            return
+        self._write("Starting remote diagnosis. Each requested host operation needs separate approval.")
+        from devx.harness.runtime import CancellationToken
+        cancellation = CancellationToken()
+        self._infra_diagnose_cancellation = cancellation
+
+        def worker() -> None:
+            from devx.harness.approval import ApprovalDecision, ApprovalRequest
+            from devx.harness.remote_diagnostics import run_remote_diagnostics
+            from devx.harness.runtime import RunCancelled
+            from devx.tui.components.modals import ApprovalModal
+
+            def approve(reason: str, target: str) -> bool:
+                cancellation.raise_if_cancelled()
+                event = threading.Event()
+                decision = {"value": ApprovalDecision.DENY}
+                pending_modal = {"value": None}
+                request = ApprovalRequest("infra-diagnose", "remote read", target, reason)
+                def finish(value) -> None:
+                    decision["value"] = value
+                    if value == ApprovalDecision.CANCEL:
+                        cancellation.cancel()
+                    event.set()
+                def show() -> None:
+                    modal = ApprovalModal(request, finish)
+                    pending_modal["value"] = modal
+                    self.push_screen(modal)
+                self._call_on_ui_thread(show)
+                while not event.wait(0.2):
+                    if cancellation.cancelled or not getattr(self, "is_running", True):
+                        cancellation.cancel()
+                        modal = pending_modal["value"]
+                        if modal is not None and getattr(self, "is_running", True):
+                            self._call_on_ui_thread(modal.dismiss)
+                        return False
+                if decision["value"] == ApprovalDecision.CANCEL:
+                    raise RunCancelled("Remote diagnosis cancelled")
+                return decision["value"] == ApprovalDecision.APPROVE
+
+            try:
+                findings = run_remote_diagnostics(
+                    backend, approve, include_configs=include_configs, cancellation=cancellation,
+                )
+                for item in findings:
+                    self._call_on_ui_thread(self._write, f"[{item['status']}] {item['check']}: {item['evidence']}")
+            except Exception as exc:
+                self._call_on_ui_thread(self._write, f"Remote diagnosis stopped: {exc}")
+            finally:
+                if getattr(self, "_infra_diagnose_cancellation", None) is cancellation:
+                    self._infra_diagnose_cancellation = None
+        threading.Thread(target=worker, name="devx-infra-diagnose", daemon=True).start()
+
     def on_input_submitted(self, event: Input.Submitted) -> None:
         value = event.value.strip()
         event.input.value = ""
@@ -665,6 +725,9 @@ class DevTUI(App):
             requested = value.partition(" ")[2].strip() or "supervisor"
             self.actions.set_agent(requested)
         elif value == "/cancel":
+            diagnostic_cancel = getattr(self, "_infra_diagnose_cancellation", None)
+            if diagnostic_cancel is not None:
+                diagnostic_cancel.cancel()
             self.actions.cancel_run()
         elif value.startswith("/session rename "):
             name = value.partition(" ")[2].partition(" ")[2].strip()
@@ -688,6 +751,8 @@ class DevTUI(App):
             self.actions.launch_remote_session(value.partition(" ")[2].strip())
         elif value == "/remote":
             self._write("Usage: /remote connect <ssh-uri-or-name>, /remote disconnect, /remote sessions, /remote attach <id>, /remote launch <prompt>")
+        elif value == "/infra-diagnose" or value.startswith("/infra-diagnose "):
+            self._start_infra_diagnose("--include-configs" in value.split())
         elif value in {"/ssh", "/connections"}:
             self.action_open_ssh_manager()
         elif value == "/sync" or value.startswith("/sync "):

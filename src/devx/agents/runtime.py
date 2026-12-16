@@ -147,6 +147,31 @@ def build_coding_agent(
         return tools.search(query, path).output
 
     @tool
+    def infra_diagnose(include_configs: bool = False) -> str:
+        """Run fixed, permission-gated diagnostics on the active SSH host."""
+        consume_tool_call()
+        backend = getattr(tools, "backend", None)
+        if backend is None or not getattr(backend, "is_remote", False):
+            return "Remote diagnosis is available only in an SSH session."
+        from devx.harness.remote_diagnostics import run_remote_diagnostics
+
+        def approve(reason: str, target: str) -> bool:
+            tools.cancellation.raise_if_cancelled()
+            return allowed("remote_system_read", target, reason)
+
+        findings = run_remote_diagnostics(
+            backend,
+            approve,
+            include_configs=include_configs,
+            cancellation=tools.cancellation,
+        )
+        return "\n".join(
+            f"[{item['severity']}] {item['check']} ({item['status']}) — {item['evidence']}\n"
+            f"Resource: {item['resource']}; likely cause: {item['likely_cause']}; next step: {item['next_step']}"
+            for item in findings
+        )
+
+    @tool
     def write_file(path: str, content: str) -> str:
         """Write a file after the user approves the exact path."""
         consume_tool_call()
@@ -353,6 +378,7 @@ def build_coding_agent(
         "read_file": read_file,
         "read_files": read_files,
         "search_files": search_files,
+        "infra_diagnose": infra_diagnose,
         "write_file": write_file,
         "replace_in_file": replace_in_file,
         "run_command": run_command,

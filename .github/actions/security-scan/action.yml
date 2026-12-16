@@ -2,11 +2,6 @@ name: Security Scan
 description: |
   Runs dependency audit, bandit static scan, license policy scan, secret detection,
   and Trivy filesystem scan. Results are uploaded to GitHub Security as SARIF.
-inputs:
-  python-version:
-    description: Python version for installing scan tools
-    required: false
-    default: '3.12'
 outputs:
   trivy-sarif:
     description: Path to Trivy SARIF output file
@@ -16,20 +11,28 @@ runs:
   steps:
     - name: Install pip-audit
       run: python -m pip install pip-audit
+      shell: bash
     - name: Dependency audit (pip-audit)
       run: python -m pip_audit -r requirements-audit.txt
+      shell: bash
     - name: Install bandit
       run: python -m pip install bandit
+      shell: bash
     - name: Static security scan (bandit)
       run: python -m bandit -r src -q
+      shell: bash
     - name: Install pip-licenses
       run: python -m pip install pip-licenses
+      shell: bash
     - name: License policy scan
       run: pip-licenses --fail-on="GPL;AGPL"
+      shell: bash
     - name: Install detect-secrets
       run: python -m pip install detect-secrets==1.5.0
+      shell: bash
     - name: Check for secrets
-      run: detect-secrets scan --baseline .secrets.baseline
+      run: git ls-files -z | xargs -0 detect-secrets-hook --baseline .secrets.baseline
+      shell: bash
     - name: Run Trivy vulnerability scanner
       uses: aquasecurity/trivy-action@0.35.0
       with:

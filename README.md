@@ -5,7 +5,7 @@
 - A **Textual TUI** for interactive coding sessions
 - A **Typer CLI** for one-shot commands and session management
 
-Under the hood, `devx` uses a **LangGraph supervisor workflow** (planner → coder → tester), approval-gated workspace tools, SQLite-backed session persistence, and supports any OpenAI-compatible or native LLM provider (OpenAI, Anthropic, Google, Azure, LiteLLM, Ollama, and more).
+Under the hood, `devx` uses a **LangGraph supervisor workflow** (planner → coder → tester), approval-gated workspace tools, SQLite-backed session persistence, and supports OpenAI, Anthropic, Gemini, OpenRouter, Baseten, Ollama, and OpenAI-compatible endpoints such as LiteLLM and vLLM.
 
 For the positioning statement, target users, and the core/team feature split, see [docs/positioning.md](docs/positioning.md). Quantitative claims are bound to the [benchmark methodology](docs/benchmark-methodology.md).
 
@@ -72,7 +72,7 @@ For the positioning statement, target users, and the core/team feature split, se
 | **Knowledge graph memory** | Optional SQLite node/edge store that persists approval decisions and task history for cross-session context |
 | **Team layer (prototype)** | Local-first `devx team` manifest, membership registry, and shared-session usage counters (see [docs/team-layer.md](docs/team-layer.md)) |
 | **Cancellation** | Cancel active TUI runs and terminate active project commands safely |
-| **Multi-provider support** | OpenAI, Anthropic, Google, Azure, Baseten, OpenRouter, LiteLLM, Ollama, or any OpenAI-compatible endpoint |
+| **Multi-provider support** | OpenAI, Anthropic, Gemini, Baseten, OpenRouter, Ollama, and OpenAI-compatible endpoints such as LiteLLM and vLLM |
 | **Local token optimization** | Optional ONNX INT8 embeddings for semantic cache and context compression (zero API calls) |
 | **LangSmith tracing** | Optional tracing integration for debugging agent runs |
 | **Cross-platform** | Windows, macOS, Linux support with CI/CD |
@@ -187,14 +187,10 @@ pip install -e ".[all]"
 | `tui` | textual | Textual TUI |
 | `cli` | typer | Typer CLI |
 | `ssh` | paramiko | Remote SSH/SFTP workspace support |
-| `openai` | langchain-openai | OpenAI provider |
-| `anthropic` | langchain-anthropic | Anthropic provider |
-| `google` | langchain-google-genai | Gemini/Google provider |
-| `azure` | langchain-openai | Azure OpenAI provider |
 | `embeddings` | numpy, onnxruntime, transformers, sentence-transformers | Local ONNX embeddings |
 | `tracing` | langsmith | LangSmith tracing |
 | `dev` | pytest, pytest-cov, ruff, pyright | Development tools |
-| `all` | all runtime extras above (excludes `dev`) | Full runtime installation |
+| `all` | Runtime dependencies, including OpenAI, Anthropic, and Google model clients (excludes `dev`) | Full runtime installation |
 
 ### Make `devx` command available on any directory
 
@@ -409,7 +405,7 @@ devx init --provider baseten --model zai-org/GLM-5.3 --api-key "$BASETEN_API_KEY
 
 | Option | Description |
 |---|---|
-| `-p, --provider` | Provider: `openai`, `anthropic`, `gemini`, `google`, `azure`, `baseten`, `ollama`, `openrouter` |
+| `-p, --provider` | Provider: `openai`, `anthropic`, `gemini`, `google`, `baseten`, `ollama`, `openrouter` |
 | `-m, --model` | Target model identifier |
 | `-k, --api-key` | Provider API key |
 | `-u, --base-url` | Custom base URL endpoint |
@@ -479,6 +475,28 @@ devx doctor
 devx doctor --remote "deploy@bastion:/srv/app"   # preflight a remote workspace
 devx doctor --remote "deploy@bastion:/srv/app" --json
 ```
+
+Run permission-gated Linux service diagnostics against an SSH host:
+
+```bash
+devx infra-diagnose --remote prod
+devx infra-diagnose --remote prod --include-configs
+devx infra-diagnose --remote prod --fix
+```
+
+Supported hosts are Ubuntu, Debian, and Amazon Linux when systemd is present.
+The workflow identifies the host before selecting checks for disk, memory,
+load, failed units, networking, listening ports, nginx, Docker, Gitea, and
+Certbot. Each check has an individual prompt; sensitive journal and service
+configuration reads are separately approved. Configuration reads require
+`--include-configs`. Output is bounded and likely secrets are redacted.
+`--fix` offers an nginx reload only after `nginx -t` passes, requests separate
+approval, and verifies the service afterward. This release does not request
+sudo passwords or perform package installation, upgrades, reboot, or firewall
+changes. The CLI requires an interactive terminal and fails closed otherwise.
+The same workflow is available in a connected SSH TUI session with
+`/infra-diagnose` (add `--include-configs` for separately approved reads), and
+as the `infra_diagnose` tool in natural-language SSH agent sessions.
 
 With `--remote`, `devx` validates connection, authentication, the remote path,
 writability, `git`, and the virtualenv before you start a run.
@@ -762,13 +780,16 @@ Launch the TUI with `devx tui`.
 |---|---|
 | **OpenAI** | `DEVX_PROVIDER=openai`, `DEVX_BASE_URL=https://api.openai.com/v1` |
 | **Anthropic** | `DEVX_PROVIDER=anthropic`, `DEVX_BASE_URL=https://api.anthropic.com` |
-| **Gemini (Google)** | `DEVX_PROVIDER=gemini` (or `google`), `DEVX_API_KEY=<key>`, `DEVX_MODEL=gemini-4-carbon` (also supports Gemini 3.x/4 models such as `gemini-4-neon`, `gemini-4-hydrogen`, `gemini-3.8-flash`, `gemini-3.6-flash`, `gemini-3.1-pro-preview`, `gemini-3-flash-preview`) |
-| **Azure OpenAI** | `DEVX_PROVIDER=azure`, `DEVX_BASE_URL=https://<resource>.openai.azure.com` |
-| **Baseten** | `DEVX_PROVIDER=baseten`, `DEVX_BASE_URL=https://inference.baseten.co/v1`, `DEVX_API_KEY=<key>`, `DEVX_MODEL=zai-org/GLM-5.3`. For dedicated deployments, set `DEVX_BASE_URL=https://model-{id}.api.baseten.co/environments/production/sync/v1`. |
-| **OpenRouter** | `DEVX_PROVIDER=openrouter`, `DEVX_BASE_URL=https://openrouter.ai/api/v1` (supports curated models & `openrouter/free`). Sign in with `devx auth login openrouter` (OAuth PKCE, browser or `--no-browser` manual fallback). |
+| **Gemini (Google)** | `DEVX_PROVIDER=gemini` (or `google`), plus `DEVX_API_KEY` and a provider-supported `DEVX_MODEL` |
+| **Baseten** | `DEVX_PROVIDER=baseten`, `DEVX_BASE_URL=https://inference.baseten.co/v1`, plus `DEVX_API_KEY` and your deployment's model ID. Dedicated deployments use their deployment URL as the base URL. |
+| **OpenRouter** | `DEVX_PROVIDER=openrouter`, `DEVX_BASE_URL=https://openrouter.ai/api/v1`, plus `DEVX_API_KEY` and a supported model ID. Sign in with `devx auth login openrouter` (OAuth PKCE, browser or `--no-browser` fallback). |
 | **LiteLLM** | `DEVX_PROVIDER=openai`, `DEVX_BASE_URL=http://localhost:4000/v1` |
-| **Ollama** | `DEVX_PROVIDER=openai`, `DEVX_BASE_URL=http://localhost:11434/v1` |
-| **vLLM / any compatible** | `DEVX_PROVIDER=openai`, `DEVX_BASE_URL=<your-endpoint>` |
+| **Ollama** | `DEVX_PROVIDER=ollama`, `DEVX_BASE_URL=http://localhost:11434/v1` |
+| **vLLM / any compatible** | `DEVX_PROVIDER=openai`, `DEVX_BASE_URL` set to your OpenAI-compatible endpoint |
+
+Azure OpenAI is not currently registered as a runtime provider. The `azure`
+value previously shown in the init option list is unsupported; Azure deployment
+and API-version handling are not implemented.
 
 Tool calling support is required for the agent harness to function correctly.
 
@@ -873,7 +894,7 @@ pyright
 
 The project uses GitHub Actions for continuous integration and automated PyPI releases:
 
-- `.github/workflows/ci.yml` — Runs tests, lint, compilation, benchmarks, and security checks on every push and pull request
+- `.github/workflows/ci.yml` — Runs the Python and OS test matrix, lint/type/security checks, packaging validation, documentation lint, and Docker image builds; publishes the GHCR image on branch pushes and builds without publishing on pull requests
 - `.github/workflows/release.yml` — Automates PyPI releases on version tags: builds wheel/sdist, signs with Sigstore, publishes via OIDC trusted publishing, and emits an SBOM and changelog (see [docs/gitflow.md](docs/gitflow.md) for the cut-a-release walkthrough)
 - `.github/workflows/version.yml` — GitFlow semantic versioning on `develop`, `release/*`, and `hotfix/*` branches: commits the version bump and creates the `vX.Y.Z` tag at the bump commit that triggers the release
 
